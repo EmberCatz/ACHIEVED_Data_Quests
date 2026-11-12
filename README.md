@@ -1,0 +1,34 @@
+# PRODIGY_Data_Quests
+
+PRODIGY's own quest dataset for its Quests page: every Classic quest with its zone, levels, race and class limits,
+who starts and ends it, which quests come before it, and its objectives. With it, the Quests page works without
+Questie. When Questie is installed, PRODIGY still uses this data first and takes from Questie only the quests this
+data doesn't have (Forever's own). It is an optional, load-on-demand data addon: nothing loads until you open the
+Quests page.
+
+## Where the data comes from
+
+[CMaNGOS classic-db](https://github.com/cmangos/classic-db), commit `c33f90b8eeb3f8bacb53d5cbfee45075c80b416c`
+(2026-11-07), file `Full_DB/ClassicDB_1_12_1_z2815.sql.gz`: the tables `quest_template`, `creature_questrelation`,
+`creature_involvedrelation`, `gameobject_questrelation`, `gameobject_involvedrelation`, `item_template` (items that
+start quests), `creature_template` and `gameobject_template` (names of quest givers).
+
+These are **Classic's** values (4,160 quests that someone can start). WoW: Forever added quests and may have changed
+some, so PRODIGY labels them "Classic data". Quest names are English; PRODIGY shows the game's own title, in your
+language, whenever the client knows the quest.
+
+## License
+
+GPL-3.0, like its source (see `LICENSE.md`). PRODIGY itself is MIT and a separate addon; this one only hands its data
+to PRODIGY through `PRODIGY:AddData`. World of Warcraft content belongs to Blizzard; see classic-db's `COPYRIGHT.md`.
+
+## Rebuilding
+
+The build script is included as `tools/prodigy_build_quests.py` (its docstring explains the format and the
+prerequisite rules).
+
+```
+python -I tools/prodigy_build_quests.py ClassicDB_1_12_1_z2815.sql.gz <folder above this one> --commit <classic-db commit>
+```
+
+Then copy classic-db's `LICENSE.md` next to the output.

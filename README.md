@@ -1,7 +1,8 @@
 # PRODIGY_Data_Quests
 
 PRODIGY's own quest dataset for its Quests page: every Classic quest with its zone, levels, race and class limits,
-who starts and ends it, which quests come before it, and its objectives. With it, the Quests page works without
+who starts and ends it, which quests come before it, its objectives and the creatures it asks you to kill (the
+Bestiarium credits those for quests you did before installing PRODIGY). With it, the Quests page works without
 Questie. When Questie is installed, PRODIGY still uses this data first and takes from Questie only the quests this
 data doesn't have (Forever's own). It is an optional, load-on-demand data addon: nothing loads until you open the
 Quests page.

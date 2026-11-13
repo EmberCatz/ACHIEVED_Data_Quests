@@ -15,9 +15,16 @@ CMaNGOS loot rules, resolved here (one row = entry, item, ChanceOrQuestChance, g
   and expanded by PRODIGY when a creature's drops are shown.
 - creature_loot_template entry 0 is player insignia loot: skipped.
 
-Output (two data domains in one Data.lua, format 1, fields joined by "|"):
+Output (four data domains in one Data.lua, format 1, fields joined by "|"):
   loot[creatureID]  = drops | quest | refs | refRolls | skin | skinRefs
   lootref[refID]    = drops | quest | refs | refRolls
+  fishing[areaID]   = skill | drops | quest | refs | refRolls     what you can fish in a zone or subzone
+                      (fishing_loot_template; skill from skill_fishing_base_level, may be negative = anyone)
+  dungeon[mapID]    = name | levelMin | levelMax | players | bosses     Classic dungeons and raids
+                      (instance_template + instance_dungeon_encounters + instance_encounters). bosses: in the
+                      game's order, ";"-joined "encounterID,creatureID,name" (creatureID 0 when the credit isn't a
+                      kill). The encounter id is what ENCOUNTER_END reports. Names: English; PRODIGY asks the client
+                      for its own first.
   drops/quest/skin: "gap=chance" tokens, item ids ascending as base-36 gaps, chance in thousandths of a percent (base 36,
   at least 1). refs/skinRefs: the same for reference ids. refRolls: "gap=n" for references rolled n > 1 times.
 """
@@ -29,7 +36,18 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
-TABLES = ("creature_template", "creature_loot_template", "skinning_loot_template", "reference_loot_template")
+TABLES = ("creature_template", "creature_loot_template", "skinning_loot_template", "reference_loot_template",
+          "fishing_loot_template", "skill_fishing_base_level", "instance_template", "instance_encounters",
+          "instance_dungeon_encounters")
+# Classic's instance maps by name (the dump only has entrance labels like "Deadmines - Entering")
+INSTANCES = {
+    33: "Shadowfang Keep", 34: "The Stockade", 36: "The Deadmines", 43: "Wailing Caverns", 47: "Razorfen Kraul",
+    48: "Blackfathom Deeps", 70: "Uldaman", 90: "Gnomeregan", 109: "Sunken Temple", 129: "Razorfen Downs",
+    189: "Scarlet Monastery", 209: "Zul'Farrak", 229: "Blackrock Spire", 230: "Blackrock Depths", 249: "Onyxia's Lair",
+    289: "Scholomance", 309: "Zul'Gurub", 329: "Stratholme", 349: "Maraudon", 389: "Ragefire Chasm",
+    409: "Molten Core", 429: "Dire Maul", 469: "Blackwing Lair", 509: "Ruins of Ahn'Qiraj", 531: "Ahn'Qiraj Temple",
+    533: "Naxxramas",
+}
 
 
 def base36(n: int) -> str:
@@ -193,17 +211,49 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown") ->
         if fields:
             references[ref] = "|".join(fields)
 
+    # fishing: what each zone or subzone gives, and the skill it asks for
+    fish_skill = {}
+    cols, rows = data["skill_fishing_base_level"]
+    for r in rows:
+        fish_skill[int(r[cols.index("entry")])] = int(r[cols.index("skill")])
+    fishing = {}
+    fish_rows = numeric_rows(data["fishing_loot_template"]) if data["fishing_loot_template"][0] else []
+    for area, t in resolve(fish_rows).items():
+        enc = encode(t)
+        fields = [str(fish_skill[area]) if area in fish_skill else ""] + enc
+        while fields and fields[-1] == "":
+            fields.pop()
+        fishing[area] = "|".join(fields)
+
+    # dungeons and raids: their bosses in order, the creature that gives the credit, the level range
+    def table(name):  # a dump without the table (the tests' small ones): no rows
+        cols, rows = data[name]
+        return [dict(zip(cols, r)) for r in rows] if cols else []
+    credit = {int(r["entry"]): (int(r["creditType"]), int(r["creditEntry"])) for r in table("instance_encounters")}
+    bosses = {}
+    for r in sorted(table("instance_dungeon_encounters"), key=lambda r: (int(r["MapId"]), int(r["EncounterIndex"]))):
+        enc, mid = int(r["Id"]), int(r["MapId"])
+        kind, entry = credit.get(enc, (1, 0))
+        name = r["EncounterName"].replace("|", "/").replace(";", ",")
+        bosses.setdefault(mid, []).append(f"{enc},{entry if kind == 0 else 0},{name}")
+    dungeons = {}
+    for r in table("instance_template"):
+        mid = int(r["map"])
+        if mid not in INSTANCES or mid not in bosses:
+            continue
+        dungeons[mid] = "|".join([INSTANCES[mid], r["levelMin"], r["levelMax"], r["maxPlayers"], ";".join(bosses[mid])])
+
     name = "PRODIGY_Data_Loot"
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.toc").write_text(
         "## Interface: 16001\n"
         "## Title: PRODIGY data: loot tables (Classic)\n"
-        "## Notes: Creature, skinning and shared loot tables with drop chances from CMaNGOS classic-db (Classic values).\n"
+        "## Notes: Creature, skinning, fishing and shared loot tables with drop chances, and Classic's dungeons and bosses, from CMaNGOS classic-db (Classic values).\n"
         "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n"
         "## LoadOnDemand: 1\n"
         "## Dependencies: PRODIGY\n"
-        "## X-PRODIGY-Data: loot, lootref\n"
+        "## X-PRODIGY-Data: loot, lootref, fishing, dungeon\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n\n"
         "Data.lua\n", encoding="utf-8")
@@ -215,12 +265,19 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown") ->
     lines += ["\t},", "})", 'PRODIGY:AddData("lootref", {', "\tformat = 1,",
               '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s" },', "\trecords = {"]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(references.items())]
+    lines += ["\t},", "})", 'PRODIGY:AddData("fishing", {', "\tformat = 1,",
+              '\tfields = { "skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s" },', "\trecords = {"]
+    lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(fishing.items())]
+    lines += ["\t},", "})", 'PRODIGY:AddData("dungeon", {', "\tformat = 1,",
+              '\tfields = { "name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s" },', "\trecords = {"]
+    lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(dungeons.items())]
     lines += ["\t},", "})", ""]
     (folder / "Data.lua").write_text("\n".join(lines), encoding="utf-8")
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
     shutil.copy2(__file__, tools / pathlib.Path(__file__).name)
-    return {"folder": folder, "creatures": len(creatures), "references": len(references),
+    return {"folder": folder, "creatures": len(creatures), "references": len(references), "fishing": len(fishing),
+            "dungeons": len(dungeons),
             "bytes": (folder / "Data.lua").stat().st_size}
 
 

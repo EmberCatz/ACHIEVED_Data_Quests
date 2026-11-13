@@ -10,16 +10,18 @@ when the client knows the quest.
 
 Output (domain "quest", one Data.lua, format 1, fields joined by "|", empty field = nil):
   quest[questID] = name | level | requiredLevel | zone | races | classes | special | nextQuest | preSingle | preGroup
-                   | startNpcs | startObjects | startItems | endNpcs | endObjects | objectives
+                   | startNpcs | startObjects | startItems | endNpcs | endObjects | objectives | kills
     zone: ZoneOrSort (an area id, or negative: a quest category), the same numbering QuestieDB uses.
     races/classes: the bit masks, empty when anyone may take it. special: SpecialFlags (1 = repeatable).
     nextQuest: NextQuestInChain. preSingle / preGroup: quests needed first, any one of / all of (CMaNGOS rules: a
     positive PrevQuestId is needed; a quest whose NextQuestId points here is needed, all of its ExclusiveGroup when
     that group is negative, otherwise any one). Id lists are decimal, comma separated.
     objectives: the quest log's objectives text ($N, $C, $R stay for the addon to fill in).
+    kills: the creatures the quest asks you to kill, "npcID:count,..." (ReqCreatureOrGOId 1-4 when positive; a
+    negative id is a game object). The Bestiarium credits them for quests done before PRODIGY was installed.
   Quests nobody can start (no creature, object or item starts them) are left out: they are scripted or unused.
-  qnpc[npcID] / qobject[objectID] = name: the creatures and objects that start or end a listed quest, so givers have
-  names without QuestieDB.
+  qnpc[npcID] / qobject[objectID] = name: the creatures and objects that start or end a listed quest, and the
+  creatures a listed quest asks you to kill, so they have names without QuestieDB.
 """
 import pathlib
 import shutil
@@ -33,7 +35,7 @@ TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template")
 FIELDS = ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
           "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",
-          "objectives:s")
+          "objectives:s", "kills:s")
 
 
 def read_dump(path: pathlib.Path) -> dict:
@@ -75,6 +77,20 @@ def relations(data, table) -> dict:
     return out
 
 
+def kill_targets(r) -> list:
+    """(creature, count) for each kill objective of a quest_template row."""
+    out = []
+    for i in range(1, 5):
+        npc, n = num(r.get(f"ReqCreatureOrGOId{i}")), num(r.get(f"ReqCreatureOrGOCount{i}"))
+        if npc > 0 and n > 0:
+            out.append((npc, n))
+    return out
+
+
+def kills(r) -> str:
+    return ",".join(f"{npc}:{n}" for npc, n in kill_targets(r))
+
+
 def quest_records(data) -> dict:
     quests = {num(r["entry"]): r for r in rows(data, "quest_template")}
     start_npc, end_npc = relations(data, "creature_questrelation"), relations(data, "creature_involvedrelation")
@@ -103,7 +119,7 @@ def quest_records(data) -> dict:
             str(num(r["NextQuestInChain"]) or ""),
             ids(q for q in single.get(qid, []) if q in quests), ids(q for q in group.get(qid, []) if q in quests),
             ids(start_npc.get(qid, [])), ids(start_obj.get(qid, [])), ids(start_item.get(qid, [])),
-            ids(end_npc.get(qid, [])), ids(end_obj.get(qid, [])), text(r["Objectives"]),
+            ids(end_npc.get(qid, [])), ids(end_obj.get(qid, [])), text(r["Objectives"]), kills(r),
         ]
         while fields and fields[-1] == "":
             fields.pop()
@@ -119,6 +135,9 @@ def giver_names(data, quests: dict) -> tuple:
         for r in rows(data, table):
             if num(r["quest"]) in quests:
                 into.add(num(r["id"]))
+    for r in rows(data, "quest_template"):  # the creatures a listed quest asks you to kill
+        if num(r["entry"]) in quests:
+            npcs.update(npc for npc, _ in kill_targets(r))
     npc_names = {num(r["Entry"]): text(r["Name"]) for r in rows(data, "creature_template") if num(r["Entry"]) in npcs}
     obj_names = {num(r["entry"]): text(r["name"]) for r in rows(data, "gameobject_template") if num(r["entry"]) in objects}
     return npc_names, obj_names

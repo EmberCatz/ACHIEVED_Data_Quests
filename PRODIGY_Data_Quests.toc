@@ -8,5 +8,6 @@
 ## X-License: GPL-3.0
 ## X-Source: https://github.com/cmangos/classic-db @ c33f90b8eeb3f8bacb53d5cbfee45075c80b416c
 ## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ 56faff19038ade2cc6f99141319b24e3fbe15a32 (MIT, see ATT-LICENSE.txt)
+## X-Credits: Data from ForeverDB.net (https://foreverdb.net): turn-ins, objectives and givers of Forever's own quests (ForeverDB 0.65.0 (1.60.1.70959); GPL-3.0 with an attribution term, see FDB-NOTICE.txt and FDB-LICENSE.txt)
 
 Data.lua

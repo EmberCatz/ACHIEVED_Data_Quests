@@ -33,6 +33,11 @@ Forever's own quests (1,434 on 2026-11-18: giver, level, zone, prerequisites; th
 licence is `ATT-LICENSE.txt`). They are read from ATT's Forever source files by `tools/prodigy_att_read.py` into
 `tools/att_forever.json`; PRODIGY marks them "Data: AllTheThings (Forever)". ATT's code is not used.
 
+**Data from ForeverDB.net (https://foreverdb.net):** the turn-ins, objective texts and missing givers of 807 of those
+quests come from the data in ForeverDB's addon (players' recordings; GPL-3.0 with an attribution term, see
+`FDB-NOTICE.txt` and `FDB-LICENSE.txt`), read by `tools/prodigy_fdb_read.py` into `tools/fdb_forever.json`. PRODIGY
+marks those quests "Data: AllTheThings and ForeverDB.net". ForeverDB's code and its website's API are not used.
+
 ## Rebuilding
 
 The build script is included as `tools/prodigy_build_quests.py` (its docstring explains the format and the

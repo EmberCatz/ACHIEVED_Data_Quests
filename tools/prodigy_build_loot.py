@@ -38,7 +38,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 TABLES = ("creature_template", "creature_loot_template", "skinning_loot_template", "reference_loot_template",
           "fishing_loot_template", "skill_fishing_base_level", "instance_template", "instance_encounters",
-          "instance_dungeon_encounters")
+          "instance_dungeon_encounters", "item_template")
 # Classic's instance maps by name (the dump only has entrance labels like "Deadmines - Entering")
 INSTANCES = {
     33: "Shadowfang Keep", 34: "The Stockade", 36: "The Deadmines", 43: "Wailing Caverns", 47: "Razorfen Kraul",
@@ -163,6 +163,33 @@ def resolve(rows) -> dict:
     return out
 
 
+# classic-db lists a few loot tables whose gear all drops at 100 %, ungrouped: Scarlet Judge's reference 34010 (33
+# pieces), Pyrewood Armorer (8). vmangos lists none of them (prodigy_vmangos_compare.py, 2026-11-18), so they're errors,
+# not "drops every kill". A table with SUSPECT_GEAR or more such gear rows loses those rows. Consumables at 100 % stay
+# (Dalaran Brewmaster's drinks: vmangos agrees).
+SUSPECT_GEAR = 5
+
+
+def gear_ids(data) -> set:
+    cols, rows = data.get("item_template") or ([], [])
+    if not cols:
+        return set()
+    ci = {c: cols.index(c) for c in ("entry", "class", "InventoryType")}
+    return {int(r[ci["entry"]]) for r in rows if int(r[ci["class"]]) in (2, 4) and int(r[ci["InventoryType"]]) > 0}
+
+
+def plausible(rows, gear: set) -> tuple[list, list]:
+    """Numeric loot rows without the impossible ones (see SUSPECT_GEAR): (rows kept, table entries cleaned)."""
+    rows = list(rows)
+    count = {}
+    for e, i, c, g, m, _ in rows:
+        if g == 0 and m >= 0 and c >= 100 and i in gear:
+            count[e] = count.get(e, 0) + 1
+    bad = {e for e, n in count.items() if n >= SUSPECT_GEAR}
+    kept = [r for r in rows if not (r[0] in bad and r[3] == 0 and r[4] >= 0 and r[2] >= 100 and r[1] in gear)]
+    return kept, sorted(bad)
+
+
 def numeric_rows(table):
     cols, rows = table
     idx = [cols.index(c) for c in ("entry", "item", "ChanceOrQuestChance", "groupid", "mincountOrRef", "maxcount")]
@@ -184,9 +211,14 @@ def lua_string(s: str) -> str:
 
 def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown") -> dict:
     data = read_dump(dump)
-    loot = resolve(r for r in numeric_rows(data["creature_loot_template"]) if r[0] != 0)
+    gear = gear_ids(data)
+    creature_rows, bad1 = plausible((r for r in numeric_rows(data["creature_loot_template"]) if r[0] != 0), gear)
+    ref_rows, bad2 = plausible(numeric_rows(data["reference_loot_template"]), gear)
+    if bad1 or bad2:
+        print(f"Left out gear listed at 100 % (SUSPECT_GEAR): loot tables {bad1}, references {bad2}")
+    loot = resolve(creature_rows)
     skin = resolve(numeric_rows(data["skinning_loot_template"]))
-    refs = resolve(numeric_rows(data["reference_loot_template"]))
+    refs = resolve(ref_rows)
     cols, rows = data["creature_template"]
     ci = {c: cols.index(c) for c in ("Entry", "LootId", "SkinningLootId")}
     creatures = {}

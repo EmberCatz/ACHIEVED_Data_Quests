@@ -146,31 +146,99 @@ def giver_names(data, quests: dict) -> tuple:
 
 
 SNAPSHOT = HERE / "data" / "forever_quests.json"
+ATT_FILE = HERE / "data" / "att_forever.json"  # prodigy_att_read.py: AllTheThings' Forever data (MIT)
+ATT_RACES = {"ALLIANCE_ONLY": 77, "HORDE_ONLY": 178}
 
 
-def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", forever: pathlib.Path | None = None) -> dict:
-    """forever: data/forever_quests.json (the server's answers); its "silent" ids ship as forever.silent."""
+def map_areas(maps, build: str) -> dict:
+    """{world map id: AreaTable id} by name (the Quests page files zones under area ids and finds their map by name):
+    the top-level area (no parent) named like the map in the client's tables (wago.tools, cached)."""
+    import prodigy_dbcache as dbcache
+    try:
+        ui, areas = dbcache.shipped("UiMap", build), dbcache.shipped("AreaTable", build)
+    except Exception as e:  # offline and not cached: no zones, the quests stay out
+        print(f"No client tables for {build} ({e}): Forever's quests from ATT get no zone", file=sys.stderr)
+        return {}
+    by_name = {}
+    for aid, r in sorted(areas.items()):
+        if str(r.get("ParentAreaID")) == "0":
+            by_name.setdefault(r.get("AreaName_lang"), aid)
+    return {m: by_name[ui[m]["Name_lang"]] for m in maps if m in ui and ui[m].get("Name_lang") in by_name}
+
+
+def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict) -> tuple[dict, dict]:
+    """Forever's own quests from AllTheThings (not Classic's, answered by the server, a zone we can file them under):
+    ({quest: record}, {npc: name}). Name: the server's title; level, races, prerequisites (ATT's sourceQuests, all
+    needed: preGroup) and givers: ATT's."""
+    import prodigy_quests_compare as qc
+    out, names = {}, {}
+    for key, q in att.get("quests", {}).items():
+        qid = int(key)
+        title = titles.get(key)
+        if qid in classic or qid in silent or not title or qc.PLACEHOLDER.search(title):
+            continue
+        maps = [q.get("map")] + [c[2] for c in q.get("coords") or [] if len(c) > 2]
+        zone = next((areas[m] for m in maps if m in areas), None)
+        if not zone:
+            continue
+        givers = q.get("giver") or []
+        fields = [text(title), str(q.get("level") or ""), "", str(zone), str(ATT_RACES.get(q.get("races"), "")), "", "", "",
+                  "", ids(q.get("pre") or []), ids(givers)]
+        while fields and fields[-1] == "":
+            fields.pop()
+        out[qid] = "|".join(fields)
+        for npc in givers:
+            n = (att.get("names") or {}).get(str(npc))
+            if n:
+                names[npc] = text(n[0])
+    return out, names
+
+
+def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", forever: pathlib.Path | None = None,
+          att: pathlib.Path | None = None, build_id: str = "1.60.1.70959") -> dict:
+    """forever: data/forever_quests.json (the server's answers); its "silent" ids ship as forever.silent.
+    att: data/att_forever.json (the command line passes it): Forever's own quests from AllTheThings, as forever.att."""
     data = read_dump(dump)
     quests = quest_records(data)
-    silent = []
+    silent, titles = [], {}
     if forever and forever.exists():
         import json
-        silent = json.loads(forever.read_text(encoding="utf-8")).get("silent") or []
+        snap = json.loads(forever.read_text(encoding="utf-8"))
+        silent, titles = snap.get("silent") or [], snap.get("titles") or {}
     npc_names, obj_names = giver_names(data, quests)
+    att_ids, att_commit = [], None
+    att_file = att
+    if att_file and att_file.exists() and titles:
+        import json
+        att_data = json.loads(att_file.read_text(encoding="utf-8"))
+        maps = {q.get("map") for q in att_data.get("quests", {}).values()} | {
+            c[2] for q in att_data.get("quests", {}).values() for c in q.get("coords") or [] if len(c) > 2}
+        extra, extra_names = att_quests(att_data, titles, set(quests), set(silent), map_areas(maps, build_id))
+        quests.update(extra)
+        for npc, n in extra_names.items():
+            npc_names.setdefault(npc, n)
+        att_ids, att_commit = sorted(extra), att_data.get("commit", "?")
     name = "PRODIGY_Data_Quests"
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.toc").write_text(
         "## Interface: 16001\n"
-        "## Title: PRODIGY data: quests (Classic)\n"
-        "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS classic-db.\n"
-        "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n"
-        "## LoadOnDemand: 1\n"
+        + ("## Title: PRODIGY data: quests (Classic + Forever)\n"
+           "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS "
+           "classic-db; Forever's own quests from AllTheThings.\n"
+           "## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors)\n"
+           if att_ids else
+           "## Title: PRODIGY data: quests (Classic)\n"
+           "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS classic-db.\n"
+           "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
+        + "## LoadOnDemand: 1\n"
         "## Dependencies: PRODIGY\n"
         "## X-PRODIGY-Data: quest, qnpc, qobject\n"
         "## X-License: GPL-3.0\n"
-        f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n\n"
-        "Data.lua\n", encoding="utf-8")
+        f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
+        + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
+           if att_ids else "")
+        + "\nData.lua\n", encoding="utf-8")
     q = loot.lua_string
     lines = ["-- Generated by tools/prodigy_build_quests.py from CMaNGOS classic-db",
              f"-- (https://github.com/cmangos/classic-db, commit {commit}). GPL-3.0, see LICENSE.md. Don't edit; rebuild.",
@@ -178,9 +246,14 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
              "\tfields = { " + ", ".join(f'"{f}"' for f in FIELDS) + " },", "\trecords = {"]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
-    if silent:
+    if silent or att_ids:
         from prodigy_build_data import pack_ids
-        lines += ["\tindexes = { forever = {", f"\t\tsilent = {q(pack_ids(sorted(silent)))},", "\t} },"]
+        lines += ["\tindexes = { forever = {"]
+        if silent:
+            lines.append(f"\t\tsilent = {q(pack_ids(sorted(silent)))},")
+        if att_ids:  # the quests that are AllTheThings' (MIT), not classic-db's: the drawer says so
+            lines.append(f"\t\tatt = {q(pack_ids(att_ids))},")
+        lines += ["\t} },"]
     lines += ["})"]
     for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):
         lines += [f'PRODIGY:AddData("{domain}", {{', "\tformat = 1,", '\tfields = { "name:s" },', "\trecords = {"]
@@ -194,7 +267,13 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)
-    return {"folder": folder, "quests": len(quests), "silent": len(silent), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
+    if att_ids:  # MIT: the notice travels with the data
+        shutil.copy2(att_file, tools / att_file.name)
+        shutil.copy2(HERE / "prodigy_att_read.py", tools / "prodigy_att_read.py")
+        lic = HERE / "out" / "att" / "repo" / "LICENSE"
+        if lic.exists():
+            shutil.copy2(lic, folder / "ATT-LICENSE.txt")
+    return {"folder": folder, "quests": len(quests), "silent": len(silent), "att": len(att_ids), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
 
 
 def main() -> None:
@@ -210,7 +289,7 @@ def main() -> None:
     if "--classic-only" in args:
         args.remove("--classic-only")
     out = pathlib.Path(args[1]) if len(args) > 1 else HERE.parent
-    print(build(pathlib.Path(args[0]), out, commit, forever))
+    print(build(pathlib.Path(args[0]), out, commit, forever, ATT_FILE if forever and ATT_FILE.exists() else None))
 
 
 if __name__ == "__main__":

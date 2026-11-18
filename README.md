@@ -28,6 +28,11 @@ page leaves them out unless you've done one or have it in your log. A rebuild af
 GPL-3.0, like its source (see `LICENSE.md`). PRODIGY itself is MIT and a separate addon; this one only hands its data
 to PRODIGY through `PRODIGY:AddData`. World of Warcraft content belongs to Blizzard; see classic-db's `COPYRIGHT.md`.
 
+Forever's own quests (1,434 on 2026-11-18: giver, level, zone, prerequisites; the title is the server's) come from
+**AllTheThings** (https://github.com/ATTWoWAddon/AllTheThings, MIT, Copyright (c) 2026 AllTheThings WoW Addon; its
+licence is `ATT-LICENSE.txt`). They are read from ATT's Forever source files by `tools/prodigy_att_read.py` into
+`tools/att_forever.json`; PRODIGY marks them "Data: AllTheThings (Forever)". ATT's code is not used.
+
 ## Rebuilding
 
 The build script is included as `tools/prodigy_build_quests.py` (its docstring explains the format and the

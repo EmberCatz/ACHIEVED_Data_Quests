@@ -20,6 +20,8 @@ Output (domain "quest", one Data.lua, format 1, fields joined by "|", empty fiel
     kills: the creatures the quest asks you to kill, "npcID:count,..." (ReqCreatureOrGOId 1-4 when positive; a
     negative id is a game object). The Bestiarium credits them for quests done before PRODIGY was installed.
   Quests nobody can start (no creature, object or item starts them) are left out: they are scripted or unused.
+  indexes.forever.silent (2026-11-18): the quest ids Forever's server never answered for (/prodigy probe quests,
+  data/forever_quests.json "silent", from prodigy_quests_compare.py); the Quests page leaves them out.
   qnpc[npcID] / qobject[objectID] = name: the creatures and objects that start or end a listed quest, and the
   creatures a listed quest asks you to kill, so they have names without QuestieDB.
 """
@@ -143,9 +145,17 @@ def giver_names(data, quests: dict) -> tuple:
     return npc_names, obj_names
 
 
-def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown") -> dict:
+SNAPSHOT = HERE / "data" / "forever_quests.json"
+
+
+def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", forever: pathlib.Path | None = None) -> dict:
+    """forever: data/forever_quests.json (the server's answers); its "silent" ids ship as forever.silent."""
     data = read_dump(dump)
     quests = quest_records(data)
+    silent = []
+    if forever and forever.exists():
+        import json
+        silent = json.loads(forever.read_text(encoding="utf-8")).get("silent") or []
     npc_names, obj_names = giver_names(data, quests)
     name = "PRODIGY_Data_Quests"
     folder = out_dir / name
@@ -167,7 +177,11 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown") ->
              'PRODIGY:AddData("quest", {', "\tformat = 1,",
              "\tfields = { " + ", ".join(f'"{f}"' for f in FIELDS) + " },", "\trecords = {"]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
-    lines += ["\t},", "})"]
+    lines += ["\t},"]
+    if silent:
+        from prodigy_build_data import pack_ids
+        lines += ["\tindexes = { forever = {", f"\t\tsilent = {q(pack_ids(sorted(silent)))},", "\t} },"]
+    lines += ["})"]
     for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):
         lines += [f'PRODIGY:AddData("{domain}", {{', "\tformat = 1,", '\tfields = { "name:s" },', "\trecords = {"]
         lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(names.items())]
@@ -178,7 +192,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown") ->
     tools.mkdir(exist_ok=True)
     for script in (pathlib.Path(__file__), HERE / "prodigy_build_loot.py"):
         shutil.copy2(script, tools / script.name)
-    return {"folder": folder, "quests": len(quests), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
+    if silent:
+        shutil.copy2(forever, tools / forever.name)
+    return {"folder": folder, "quests": len(quests), "silent": len(silent), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
 
 
 def main() -> None:
@@ -190,8 +206,11 @@ def main() -> None:
         del args[i:i + 2]
     if not args:
         sys.exit(__doc__)
+    forever = None if "--classic-only" in args else SNAPSHOT
+    if "--classic-only" in args:
+        args.remove("--classic-only")
     out = pathlib.Path(args[1]) if len(args) > 1 else HERE.parent
-    print(build(pathlib.Path(args[0]), out, commit))
+    print(build(pathlib.Path(args[0]), out, commit, forever))
 
 
 if __name__ == "__main__":

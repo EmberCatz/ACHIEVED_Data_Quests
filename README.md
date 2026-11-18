@@ -18,6 +18,11 @@ These are **Classic's** values (4,160 quests that someone can start). WoW: Forev
 some, so PRODIGY labels them "Classic data". Quest names are English; PRODIGY shows the game's own title, in your
 language, whenever the client knows the quest.
 
+Since 2026-11-18 it also ships which quest ids **Forever's server never answered for** (`indexes.forever.silent`,
+1,866 ids, 631 of them Classic quests listed here: Naxxramas, Ahn'Qiraj, Zul'Gurub, Silithus, the AQ war effort,
+events). PRODIGY's own `/prodigy probe quests` asked the server for each one (`tools/forever_quests.json`); the Quests
+page leaves them out unless you've done one or have it in your log. A rebuild after the next probe updates the list.
+
 ## License
 
 GPL-3.0, like its source (see `LICENSE.md`). PRODIGY itself is MIT and a separate addon; this one only hands its data

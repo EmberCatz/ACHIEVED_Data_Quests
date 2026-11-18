@@ -10,7 +10,9 @@ are plain Lua tables and run here in a sandbox (no libraries at all).
 
 Writes data/fdb_forever.json: {"version", "build", "credit",
   "quests": {id: {"title", "level", "minLevel", "objective", "starts": [kind, id], "ends": [kind, id], "seen", "new"}},
-  "names": {npc: name}, "vendors": {npc: [name, title, uiMap, x, y, side]} (vendors and trainers seen in Forever)}.
+  "names": {npc: name}, "vendors": {npc: [name, title, uiMap, x, y, side]} (vendors and trainers seen in Forever),
+  "loot": {npc: {item: [drops, kills]}} (boss drops its players counted),
+  "seenBy": {npc: [items]} (seen dropping from a boss, no chance measured)}.
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -24,7 +26,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
-FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua")
+FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -75,9 +77,26 @@ def read(folder: pathlib.Path) -> dict:
         row = [v[i] for i in range(1, 8)]  # name, title, map, x, y, side, seen in Forever
         if row[6] == 1:
             vendors[int(k)] = row[:6]
+    # drop counts its players measured on bosses (Loot.lua: "item:pct:src[:h[:kills[:seen]]]", src f = seen in
+    # Forever, kills = looted kills it was measured over): {npc: {item: [drops, kills]}}; bosses without a creature id
+    # (some of Forever's own dungeons) can't be matched and stay out
+    loot, seen_by = {}, {}
+    for inst in ns.lootDB.inst.values():
+        for boss in (inst["bosses"] or {}).values():
+            npc = boss["npc"]
+            if not isinstance(npc, int):
+                continue
+            for entry in str(boss["loot"] or "").split(";"):
+                p = entry.split(":")
+                if len(p) >= 5 and p[2] == "f" and num(p[0]) and num(p[4]):
+                    kills = int(p[4])
+                    loot.setdefault(npc, {})[int(p[0])] = [round(float(p[1]) * kills / 100), kills]
+                elif len(p) >= 3 and p[2] == "f" and num(p[0]):  # seen dropping, no chance measured
+                    seen_by.setdefault(npc, set()).add(int(p[0]))
     meta = ns.meta
     return {"version": str(meta["addon"]), "build": str(meta["build"]), "credit": CREDIT,
-            "quests": quests, "names": names, "vendors": vendors}
+            "quests": quests, "names": names, "vendors": vendors, "loot": loot,
+            "seenBy": {n: sorted(v) for n, v in seen_by.items()}}
 
 
 def copy_fdb_notices(folder: pathlib.Path) -> None:

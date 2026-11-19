@@ -28,7 +28,9 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
               classic-db's; PLAN.md F3),
   "rares": {npc: {"name", "levels": [lo, hi], "rank" (creature rank: 2 rare elite, 4 rare), "respawn": [lo, hi]
            (seconds), "spots": [[uiMap, x, y]] (where players saw it in Forever, else Classic's), "seen"}}
-           (Rares.lua, PLAN.md F4)}.
+           (Rares.lua, PLAN.md F4),
+  "pets": {npc: {"name", "family", "levels": [lo, hi], "rank", "spots": [[uiMap, x, y]], "seen"}} (tameable beasts),
+  "petFamilies": {family: {"name", "diet": [food types], "abilities": [first rank's spell id]}} (Pets.lua, PLAN.md F5)}.
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -43,7 +45,7 @@ ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
 FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
-         "QuestXP.lua", "Rares.lua")
+         "QuestXP.lua", "Rares.lua", "Pets.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -128,7 +130,7 @@ def read(folder: pathlib.Path) -> dict:
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
             "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,
-            "rares": rares(ns),
+            "rares": rares(ns), "pets": pets(ns), "petFamilies": pet_families(ns),
             "questDrops": {int(i): {int(c): float(p) for c, p in v.items()} for i, v in (ns.qdrop or {}).items()
                            if num(str(i))}}
 
@@ -161,6 +163,36 @@ def rares(ns) -> dict:
         out[int(npc)] = {"name": f[0], "levels": [num(f[1]) or 0, num(f[2]) or 0], "rank": num(f[4]) or 0,
                          "respawn": [num(f[7]) or 0, num(f[8]) or 0], "spots": seen or spots(f[12]),
                          "seen": bool(seen)}
+    return out
+
+
+def pets(ns) -> dict:
+    """Pets.lua petBeasts[npc] = {n, fam, lv = {lo, hi}, rank, where = {{m, x, y, fv}}, fv}"""
+    out = {}
+    for npc, b in (ns.petBeasts or {}).items():
+        if not num(str(npc)) or b["fam"] is None:
+            continue
+        lv = b["lv"]
+        where = [[int(w["m"]), float(w["x"]), float(w["y"])] for w in (b["where"] or {}).values()
+                 if w["m"] and w["x"] is not None and w["y"] is not None]
+        out[int(npc)] = {"name": str(b["n"] or ""), "family": int(b["fam"]),
+                         "levels": [int(lv[1] or 0), int(lv[2] or 0)] if lv is not None else [0, 0],
+                         "rank": int(b["rank"] or 0), "spots": where, "seen": b["fv"] is True}
+    return out
+
+
+def pet_families(ns) -> dict:
+    """Pets.lua petFamilies[family] = {n, diet = {..}, abilities = {{n, ranks = {{id, lv}}}}}"""
+    out = {}
+    for fam, f in (ns.petFamilies or {}).items():
+        abilities = []
+        for a in (f["abilities"] or {}).values():
+            ranks = a["ranks"]
+            first = ranks[1] if ranks is not None else None
+            if first is not None and first["id"]:
+                abilities.append(int(first["id"]))
+        out[int(fam)] = {"name": str(f["n"] or ""), "diet": [str(d) for d in (f["diet"] or {}).values()],
+                         "abilities": abilities}
     return out
 
 

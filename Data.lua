@@ -5724,18 +5724,18 @@ PRODIGY:AddData("quest", {
 })
 PRODIGY:AddData("qchain", {
 	format = 1,
-	fields = { "name:s", "why:s", "quests:s" },
+	fields = { "name:s", "why:s", "quests:s", "start:s" },
 	records = {
-		[1] = "Cozy Sleeping Bag|A bedroll you can unroll anywhere outside towns: each minute you rest in it gives a stack of Well-Rested, up to 3% more experience, and your group can use it too (one-hour cooldown). The trail also gives a 12-slot bag, Student Fodder and a ranged weapon.|79007,79008,79192,79980,79974,79975,79976",
-		[2] = "Library books|Books you find around the world go to a librarian. At 10, 20 and 25 books you choose a neck, a ring, then a bow, an off-hand or a light.|97286",
-		[3] = "The Bloody Map|A Horde chain into the Wetlands that ends with a bloody map you can read. Where it leads hasn't been found yet.|95663,95682",
-		[4] = "The Great Outdoors: Elwynn Forest|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96627,95998,96626",
-		[5] = "The Great Outdoors: Dun Morogh|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96628,96608,96629",
-		[6] = "The Great Outdoors: Teldrassil|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96630,96606,96634",
-		[7] = "The Great Outdoors: Zephras Isle|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96638,96101,96646",
-		[8] = "The Great Outdoors: Durotar|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96652,96604,96655",
-		[9] = "The Great Outdoors: Tirisfal Glades|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96656,96607,96658",
-		[10] = "The Great Outdoors: Mulgore|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96659,96605,96661",
+		[1] = "Cozy Sleeping Bag|A bedroll you can unroll anywhere outside towns: each minute you rest in it gives a stack of Well-Rested, up to 3% more experience, and your group can use it too (one-hour cooldown). The trail also gives a 12-slot bag, Student Fodder and a ranged weapon.|79007,79008,79192,79980,79974,79975,79976|a charred note in burned-out remains (Barrens for Horde, Westfall for Alliance)",
+		[2] = "Library books|Books you find around the world go to a librarian. At 10, 20 and 25 books you choose a neck, a ring, then a bow, an off-hand or a light.|97286|Garion Wendell in Stormwind's Mage Quarter, or Owen Thadd in the Undercity",
+		[3] = "The Bloody Map|A Horde chain into the Wetlands that ends with a bloody map you can read. Where it leads hasn't been found yet.|95663,95682|Zaruk at Hammerfall, Arathi Highlands",
+		[4] = "The Great Outdoors: Elwynn Forest|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96627,95998,96626|Marshal McBride in Northshire",
+		[5] = "The Great Outdoors: Dun Morogh|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96628,96608,96629|Mountaineer Thalos at Coldridge Pass",
+		[6] = "The Great Outdoors: Teldrassil|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96630,96606,96634|the first quests of Shadowglen",
+		[7] = "The Great Outdoors: Zephras Isle|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96638,96101,96646|Aetheen of the Gales on Zephras Isle",
+		[8] = "The Great Outdoors: Durotar|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96652,96604,96655|the Valley of Trials",
+		[9] = "The Great Outdoors: Tirisfal Glades|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96656,96607,96658|Deathknell",
+		[10] = "The Great Outdoors: Mulgore|Forever's camping: rest by a campfire for Boosted Rest, learn Cooking to build your own fire, then each profession at skill 20 teaches a camp item for your camp.|96659,96605,96661|Camp Narache",
 	},
 })
 PRODIGY:AddData("qnpc", {

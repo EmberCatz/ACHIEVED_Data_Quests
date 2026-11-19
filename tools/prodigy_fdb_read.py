@@ -166,9 +166,17 @@ def rares(ns) -> dict:
         if not num(str(npc)):
             continue
         seen = spots(f[13])
+        loot = {}  # (the leftovers, 2026-11-19) loot players saw it drop in Forever: item -> %
+        for entry in f[15].split("~"):
+            e = entry.split(",")
+            if len(e) >= 4 and e[3] == "s" and num(e[0]):
+                try:
+                    loot[int(e[0])] = float(e[2] or 0)
+                except ValueError:
+                    pass
         out[int(npc)] = {"name": f[0], "levels": [num(f[1]) or 0, num(f[2]) or 0], "rank": num(f[4]) or 0,
                          "respawn": [num(f[7]) or 0, num(f[8]) or 0], "spots": seen or spots(f[12]),
-                         "seen": bool(seen)}
+                         "seen": bool(seen), "loot": loot}
     return out
 
 
@@ -179,7 +187,8 @@ def chains(ns) -> list:
     for c in ((sq["chains"] if sq is not None else None) or {}).values():
         quests = [int(s["q"]) for s in (c["steps"] or {}).values() if s["q"] and num(str(s["q"]))]
         if quests:
-            out.append({"name": str(c["name"] or ""), "why": str(c["why"] or ""), "quests": quests})
+            out.append({"name": str(c["name"] or ""), "why": str(c["why"] or ""), "start": str(c["start"] or ""),
+                        "quests": quests})
     return out
 
 
@@ -210,7 +219,8 @@ def pets(ns) -> dict:
                  if w["m"] and w["x"] is not None and w["y"] is not None]
         out[int(npc)] = {"name": str(b["n"] or ""), "family": int(b["fam"]),
                          "levels": [int(lv[1] or 0), int(lv[2] or 0)] if lv is not None else [0, 0],
-                         "rank": int(b["rank"] or 0), "spots": where, "seen": b["fv"] is True}
+                         "rank": int(b["rank"] or 0), "spots": where, "seen": b["fv"] is True,
+                         "speed": float(b["spd"]) if isinstance(b["spd"], (int, float)) else None}
     return out
 
 

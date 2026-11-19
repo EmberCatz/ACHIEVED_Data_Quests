@@ -324,7 +324,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         # Forever's special chains (the drawer names a quest's chain)
         unoffered = sorted(set(fdb_data.get("unoffered") or []) & set(quests))
         for i, c in enumerate(fdb_data.get("chains") or [], 1):
-            chains[i] = "|".join([c["name"].replace("|", "/"), c["why"].replace("|", "/"), ",".join(map(str, c["quests"]))])
+            chains[i] = "|".join([c["name"].replace("|", "/"), c["why"].replace("|", "/"), ",".join(map(str, c["quests"])),
+                                  (c.get("start") or "").replace("|", "/")])
     name = "PRODIGY_Data_Quests"
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -373,7 +374,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
         lines += ["\t} },"]
     lines += ["})"]
-    lines += ['PRODIGY:AddData("qchain", {', "\tformat = 1,", '\tfields = { "name:s", "why:s", "quests:s" },', "\trecords = {"]
+    lines += ['PRODIGY:AddData("qchain", {', "\tformat = 1,", '\tfields = { "name:s", "why:s", "quests:s", "start:s" },', "\trecords = {"]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(chains.items())]
     lines += ["\t},", "})"]
     for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):

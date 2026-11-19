@@ -209,7 +209,7 @@ def lua_string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-FDB_DUNGEON_COUNTS = {"instances": 0, "bosses": 0, "matched": 0, "bossLoot": 0}
+FDB_DUNGEON_COUNTS = {"instances": 0, "bosses": 0, "matched": 0, "bossLoot": 0, "seen": 0}
 FDB_QUEST_COUNTS = {"creatures": 0, "pairs": 0}  # (F3: what fdbQ added on the last build)
 
 
@@ -260,6 +260,27 @@ def fdb_dungeons(fdb_data, data, dungeons: dict, creatures: dict) -> None:
         creatures[key] = "||||||" + pack_values({i: v[0] for i, v in counted.items()}) + "|" + pack_values(
             {i: v[1] for i, v in counted.items()})
         FDB_DUNGEON_COUNTS["bossLoot"] += 1
+    # (the leftovers, 2026-11-19) fdbS, the 10th field: what players saw each boss drop in Forever (Dungeons.lua), under
+    # the boss's creature (classic-db's credit creature or the name match), else the negative encounter id; Journal
+    # lists the items its table lacks at "chance unknown"
+    by_enc = {}
+    for rec in dungeons.values():
+        for part in rec.split("|")[4].split(";"):
+            f = part.split(",", 2)
+            if len(f) == 3 and f[0].lstrip("-").isdigit():
+                by_enc[int(f[0])] = int(f[1] or 0)
+    for d in (fdb_data.get("dungeons") or {}).values():
+        for enc, items in (d.get("seen") or {}).items():
+            enc = int(enc)
+            key = by_enc.get(enc) or -enc
+            if not items:
+                continue
+            f = (creatures.get(key, "").split("|") + [""] * 10)[:10]
+            f[9] = pack_values({int(i): 1 for i in items})
+            while f and f[-1] == "":
+                f.pop()
+            creatures[key] = "|".join(f)
+            FDB_DUNGEON_COUNTS["seen"] += len(items)
 
 
 def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fdb: pathlib.Path | None = None) -> dict:
@@ -387,7 +408,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
     if seen:
         lines.append("-- fdbK / fdbN: Data from ForeverDB.net (https://foreverdb.net), GPL-3.0 + attribution, FDB-NOTICE.txt.")
     lines += ['PRODIGY:AddData("loot", {', "\tformat = 1,",
-              '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s" },',
+              '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s", "fdbS:s" },',
               "\trecords = {"]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(creatures.items())]
     lines += ["\t},", "})", 'PRODIGY:AddData("lootref", {', "\tformat = 1,",

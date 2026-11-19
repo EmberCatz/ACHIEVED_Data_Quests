@@ -32,7 +32,9 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
   "pets": {npc: {"name", "family", "levels": [lo, hi], "rank", "spots": [[uiMap, x, y]], "seen"}} (tameable beasts),
   "petFamilies": {family: {"name", "diet": [food types], "abilities": [first rank's spell id]}} (Pets.lua, PLAN.md F5),
   "collections": {"mounts": {spell: [item, source, why]}, "pets": {spell: [item, source, why]},
-                  "titles": {name: how}} (Collections.lua, PLAN.md F6; source = "kind~text~1 seen in Forever")}.
+                  "titles": {name: how}} (Collections.lua, PLAN.md F6; source = "kind~text~1 seen in Forever"),
+  "unoffered": [Classic quests players were most likely never offered in Forever] (QuestClassic.lua qcGone, a guess),
+  "chains": [{"name", "why", "quests": [ids]}] (SpecialQuests.lua: Forever's special chains; PLAN.md F7)}.
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -47,7 +49,7 @@ ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
 FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
-         "QuestXP.lua", "Rares.lua", "Pets.lua", "Collections.lua")
+         "QuestXP.lua", "Rares.lua", "Pets.lua", "Collections.lua", "QuestClassic.lua", "SpecialQuests.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -133,6 +135,8 @@ def read(folder: pathlib.Path) -> dict:
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
             "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,
             "rares": rares(ns), "pets": pets(ns), "petFamilies": pet_families(ns), "collections": collections(ns),
+            "unoffered": sorted(int(k) for k in (ns.qcGone or {}).keys() if num(str(k))),
+            "chains": chains(ns),
             "questDrops": {int(i): {int(c): float(p) for c, p in v.items()} for i, v in (ns.qdrop or {}).items()
                            if num(str(i))}}
 
@@ -165,6 +169,17 @@ def rares(ns) -> dict:
         out[int(npc)] = {"name": f[0], "levels": [num(f[1]) or 0, num(f[2]) or 0], "rank": num(f[4]) or 0,
                          "respawn": [num(f[7]) or 0, num(f[8]) or 0], "spots": seen or spots(f[12]),
                          "seen": bool(seen)}
+    return out
+
+
+def chains(ns) -> list:
+    """SpecialQuests.lua specialQuests.chains = {{name, why, steps = {{q, ...}}}}"""
+    sq = ns.specialQuests
+    out = []
+    for c in ((sq["chains"] if sq is not None else None) or {}).values():
+        quests = [int(s["q"]) for s in (c["steps"] or {}).values() if s["q"] and num(str(s["q"]))]
+        if quests:
+            out.append({"name": str(c["name"] or ""), "why": str(c["why"] or ""), "quests": quests})
     return out
 
 

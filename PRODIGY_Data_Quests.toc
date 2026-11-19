@@ -4,7 +4,7 @@
 ## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors)
 ## LoadOnDemand: 1
 ## Dependencies: PRODIGY
-## X-PRODIGY-Data: quest, qnpc, qobject
+## X-PRODIGY-Data: quest, qnpc, qobject, qchain
 ## X-License: GPL-3.0
 ## X-Source: https://github.com/cmangos/classic-db @ c33f90b8eeb3f8bacb53d5cbfee45075c80b416c
 ## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ a2a8bebbf11087f156c1f0f09bcc92384309fb1f (MIT, see ATT-LICENSE.txt)

@@ -310,7 +310,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         for npc, n in extra_names.items():
             npc_names.setdefault(npc, n)
         att_ids, att_commit = sorted(extra), att_data.get("commit", "?")
-    fdb_ids, fdb_version = [], None
+    fdb_ids, fdb_version, unoffered, chains = [], None, [], {}
     if fdb and fdb.exists():
         import json
         fdb_data = json.loads(fdb.read_text(encoding="utf-8"))
@@ -320,6 +320,11 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         for obj, n in more_objs.items():
             obj_names.setdefault(obj, n)
         fdb_version = f"{fdb_data.get('version', '?')} ({fdb_data.get('build', '?')})"
+        # (PLAN.md F7) ForeverDB's guess which Classic quests nobody is offered in Forever (shown, never hidden), and
+        # Forever's special chains (the drawer names a quest's chain)
+        unoffered = sorted(set(fdb_data.get("unoffered") or []) & set(quests))
+        for i, c in enumerate(fdb_data.get("chains") or [], 1):
+            chains[i] = "|".join([c["name"].replace("|", "/"), c["why"].replace("|", "/"), ",".join(map(str, c["quests"]))])
     name = "PRODIGY_Data_Quests"
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -335,7 +340,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: PRODIGY\n"
-        "## X-PRODIGY-Data: quest, qnpc, qobject\n"
+        "## X-PRODIGY-Data: quest, qnpc, qobject, qchain\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
@@ -355,7 +360,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
              "\tfields = { " + ", ".join(f'"{f}"' for f in FIELDS) + " },", "\trecords = {"]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
-    if silent or att_ids or fdb_ids:
+    if silent or att_ids or fdb_ids or unoffered:
         from prodigy_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
@@ -364,8 +369,13 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\tatt = {q(pack_ids(att_ids))},")
         if fdb_ids:  # the quests ForeverDB's data filled in: the drawer credits it
             lines.append(f"\t\tfdb = {q(pack_ids(fdb_ids))},")
+        if unoffered:
+            lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
         lines += ["\t} },"]
     lines += ["})"]
+    lines += ['PRODIGY:AddData("qchain", {', "\tformat = 1,", '\tfields = { "name:s", "why:s", "quests:s" },', "\trecords = {"]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(chains.items())]
+    lines += ["\t},", "})"]
     for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):
         lines += [f'PRODIGY:AddData("{domain}", {{', "\tformat = 1,", '\tfields = { "name:s" },', "\trecords = {"]
         lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(names.items())]

@@ -166,24 +166,76 @@ def map_areas(maps, build: str) -> dict:
     return {m: by_name[ui[m]["Name_lang"]] for m in maps if m in ui and ui[m].get("Name_lang") in by_name}
 
 
-def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict) -> tuple[dict, dict]:
-    """Forever's own quests from AllTheThings (not Classic's, answered by the server, a zone we can file them under):
+def instance_areas(insts, build: str) -> dict:
+    """{instance Map id: AreaTable id}: the top-level area on that map named like the map (ATT's instanceroot ids are
+    Map ids; Forever's own instances have no UiMap row in wago's tables)."""
+    import prodigy_dbcache as dbcache
+    try:
+        maps, areas = dbcache.shipped("Map", build), dbcache.shipped("AreaTable", build)
+    except Exception as e:
+        print(f"No client tables for {build} ({e}): ATT's instance quests get no area", file=sys.stderr)
+        return {}
+    out = {}
+    for inst in insts:
+        name = (maps.get(inst) or maps.get(str(inst)) or {}).get("MapName_lang")
+        top = sorted(int(aid) for aid, r in areas.items()
+                     if str(r.get("ContinentID")) == str(inst) and str(r.get("ParentAreaID")) == "0")
+        same = [aid for aid in top if (areas.get(aid) or areas.get(str(aid)) or {}).get("AreaName_lang") == name]
+        if same or top:
+            out[inst] = (same or top)[0]
+    return out
+
+
+# ATT's categories (prodigy_att_read.category) -> QuestSort, the negative zoneOrSort Classic uses; for quests without a
+# map or instance. A profession without a QuestSort (Enchanting, Mining, Skinning) places nothing: left out.
+SORT_PROF = {"ALCHEMY": -181, "BLACKSMITHING": -121, "ARMORSMITH": -121, "WEAPONSMITH": -121, "MASTER_AXESMITH": -121,
+             "MASTER_HAMMERSMITH": -121, "MASTER_SWORDSMITH": -121, "LEATHERWORKING": -182,
+             "DRAGONSCALE_LEATHERWORKING": -182, "ELEMENTAL_LEATHERWORKING": -182, "TRIBAL_LEATHERWORKING": -182,
+             "ENGINEERING": -201, "GNOMISH_ENGINEERING": -201, "GOBLIN_ENGINEERING": -201, "TAILORING": -264,
+             "HERBALISM": -24, "FISHING": -101, "COOKING": -304, "FIRST_AID": -324, "POISONS": -162}
+SORT_EVENT = {"LUNAR_FESTIVAL": -366, "MIDSUMMER_FIRE_FESTIVAL": -369, "DARKMOON_FAIRE": -364, "BREWFEST": -370,
+              "STRANGLETHORN_FISHING_EXTRAVAGANZA": -101, "SEASONAL_FISH_SUMMER_BASS": -101,
+              "SEASONAL_FISH_WINTER_SQUID": -101}  # any other event: Seasonal (-22), as Classic files Winter Veil
+SORT_CLASS = {"WARLOCK": -61, "WARRIOR": -81, "SHAMAN": -82, "PALADIN": -141, "MAGE": -161, "ROGUE": -162,
+              "HUNTER": -261, "PRIEST": -262, "DRUID": -263}
+# PRODIGY's own categories (no QuestSort fits; Modules/Quests.lua names them): below -10000, clear of Blizzard's
+SORT_HEADER = {"Library Books": -10001}
+SORT_ROOT = {"Character": -284}  # Special: the riding quests
+
+
+def att_sort(cat: str | None) -> int | None:
+    """QuestSort for ATT's category, or None"""
+    kind, _, name = (cat or "").partition(":")
+    if kind == "event":
+        return SORT_EVENT.get(name, -22)
+    return {"prof": SORT_PROF, "class": SORT_CLASS, "header": SORT_HEADER, "root": SORT_ROOT}.get(kind, {}).get(name)
+
+
+def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict,
+               inst_areas: dict | None = None) -> tuple[dict, dict]:
+    """Forever's own quests from AllTheThings (not Classic's, answered by the server, somewhere we can file them):
     ({quest: record}, {npc: name}). Name: the server's title; level, races, prerequisites (ATT's sourceQuests, all
-    needed: preGroup) and givers: ATT's."""
+    needed: preGroup; none when ATT needs only some of them) and givers: ATT's. Where: the first map we know (the
+    quest's own, its coordinates', then the maps around it in ATT), else its instance's area, else its category
+    (att_sort). ATT's hidden quest triggers are not quests you take: left out."""
     import prodigy_quests_compare as qc
     out, names = {}, {}
     for key, q in att.get("quests", {}).items():
         qid = int(key)
         title = titles.get(key)
-        if qid in classic or qid in silent or not title or qc.PLACEHOLDER.search(title):
+        if qid in classic or qid in silent or not title or qc.PLACEHOLDER.search(title) or q.get("cat") == "hidden":
             continue
-        maps = [q.get("map")] + [c[2] for c in q.get("coords") or [] if len(c) > 2]
-        zone = next((areas[m] for m in maps if m in areas), None)
+        maps = [q.get("map")] + [c[2] for c in q.get("coords") or [] if len(c) > 2] + list(reversed(q.get("maps") or []))
+        zone = (next((areas[m] for m in maps if m in areas), None) or (inst_areas or {}).get(q.get("inst"))
+                or att_sort(q.get("cat")))
         if not zone:
             continue
         givers = q.get("giver") or []
+        pre = q.get("pre") or []
+        if q.get("preNum") and q["preNum"] < len(pre):
+            pre = []
         fields = [text(title), str(q.get("level") or ""), "", str(zone), str(ATT_RACES.get(q.get("races"), "")), "", "", "",
-                  "", ids(q.get("pre") or []), ids(givers)]
+                  "", ids(pre), ids(givers)]
         while fields and fields[-1] == "":
             fields.pop()
         out[qid] = "|".join(fields)
@@ -249,9 +301,11 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     if att_file and att_file.exists() and titles:
         import json
         att_data = json.loads(att_file.read_text(encoding="utf-8"))
-        maps = {q.get("map") for q in att_data.get("quests", {}).values()} | {
-            c[2] for q in att_data.get("quests", {}).values() for c in q.get("coords") or [] if len(c) > 2}
-        extra, extra_names = att_quests(att_data, titles, set(quests), set(silent), map_areas(maps, build_id))
+        aq = att_data.get("quests", {}).values()
+        maps = ({q.get("map") for q in aq} | {c[2] for q in aq for c in q.get("coords") or [] if len(c) > 2}
+                | {m for q in aq for m in q.get("maps") or []})
+        extra, extra_names = att_quests(att_data, titles, set(quests), set(silent), map_areas(maps, build_id),
+                                        instance_areas({q["inst"] for q in aq if q.get("inst")}, build_id))
         quests.update(extra)
         for npc, n in extra_names.items():
             npc_names.setdefault(npc, n)

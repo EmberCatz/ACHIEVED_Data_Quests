@@ -13,7 +13,8 @@ The files are Lua in ATT's own source format. They run here in a sandbox (no os,
 constants load for real (.config/constants/maps.lua), every other helper (n, q, i, ...) and constant becomes a plain
 node, so the tree can be walked without ATT's parser. We read data only, no ATT code is kept or shipped.
 
-Writes data/att_forever.json: {"commit", "license", "quests": {id: {giver, coords, level, races, pre, map}},
+Writes data/att_forever.json: {"commit", "license", "quests": {id: {giver, coords, level, races, pre, map,
+maps (every map it sits in, outer first), inst (an instance's Map id), cat (see category()), preNum (pre is "any N of")}},
 "vendors": {npc: [items]}, "drops": {npc: [items]}, "rewards": {quest: [items]}, "npcs": {npc: [x, y, map]}, "names": {npc: [name, title]},
 "failed": [files that didn't run]}. Every record in it is ATT's (MIT; the notice ships with anything built from it).
 """
@@ -130,17 +131,46 @@ function SANDBOX_WALK(roots)
     local function num(v) if type(v) == "number" then return v end end
     local function hdr(v) if type(v) == "table" then return rawget(v, "__magic") end end
     local function copy(ctx, k, v) local c = {} for a, b in pairs(ctx) do c[a] = b end c[k] = v return c end
+    -- createHeader({ readable = "Library Books", ... }): a header ATT defines in the file itself
+    local function named(v)
+        if type(v) ~= "table" or rawget(v, "__f") ~= "createHeader" then return nil end
+        local g = rawget(v, "groups")
+        local r = type(g) == "table" and rawget(g, "readable")
+        return type(r) == "string" and r or nil
+    end
+    -- every map a node sits in, outer first (a subzone map the client's tables lack falls back to its zone)
+    local function push(ctx, map)
+        local list = {}
+        for i, m in ipairs(ctx.maps or {}) do list[i] = m end
+        list[#list + 1] = map
+        ctx = copy(ctx, "map", map)
+        ctx.maps = list
+        return ctx
+    end
     local function visit(t, ctx)
         if type(t) ~= "table" or seen[t] then return end
         seen[t] = true
         local f = rawget(t, "__f")
         if f then
             local id = rawget(t, "id")
-            if f == "maproot" or f == "instanceroot" then ctx = copy(ctx, "map", num(rawget(t, "arg2")) or num(id) or ctx.map) end
-            if f == "m" and num(id) then ctx = copy(ctx, "map", id) end
+            if (f == "maproot" or f == "instanceroot") and (num(rawget(t, "arg2")) or num(id)) then ctx = push(ctx, num(rawget(t, "arg2")) or num(id)) end
+            if f == "instanceroot" and num(id) then ctx = copy(ctx, "inst", id) end -- an instance's Map id
+            if f == "root" and hdr(id) then ctx = copy(ctx, "root", hdr(id)) end
+            if f == "prof" and (hdr(id) or num(id)) then ctx = copy(ctx, "prof", hdr(id) or id) end
+            if f == "applyevent" and hdr(id) then ctx = copy(ctx, "event", hdr(id)) end
+            if f == "m" and num(id) then ctx = push(ctx, id) end
             if f == "n" and hdr(id) then ctx = copy(ctx, "header", hdr(id)) end
+            if f == "n" and named(id) then ctx = copy(ctx, "named", named(id)) end
+            -- aqd / hqd: the Alliance's and the Horde's version (givers only; their coords would pick one side's zone)
+            local side = {}
+            for _, k in ipairs({ "aqd", "hqd" }) do
+                local d = rawget(t, k)
+                if type(d) == "table" and num(rawget(d, "qg")) then side[#side + 1] = rawget(d, "qg") end
+            end
+            if #side > 0 then ctx = copy(ctx, "sideqg", side) end
             if f == "q" and num(id) then
-                quests[#quests + 1] = { node = t, map = ctx.map, header = ctx.header }
+                quests[#quests + 1] = { node = t, map = ctx.map, header = ctx.header, maps = ctx.maps, inst = ctx.inst,
+                    root = ctx.root, prof = ctx.prof, event = ctx.event, named = ctx.named, sideqg = ctx.sideqg }
                 ctx = copy(ctx, "quest", id) ctx.npc = nil ctx.obj = nil
             elseif f == "n" and num(id) then
                 npcs[#npcs + 1] = { node = t, map = ctx.map, header = ctx.header }
@@ -189,6 +219,36 @@ def coords(node) -> list:
             if isinstance(c[1], (int, float)) and isinstance(c[2], (int, float))]
 
 
+def magic(v) -> str | None:
+    """a constant's name (ATT's EVENTS.LUNAR_FESTIVAL, MAGE), or None"""
+    if v is None or not hasattr(v, "values"):
+        return None
+    m = v["__magic"]
+    return m if isinstance(m, str) else None
+
+
+def category(r, node) -> str | None:
+    """What ATT files a quest under besides a map, first match: "hidden" (its hidden quest triggers, not quests you
+    take), "event:<EVENT>", "prof:<PROFESSION or skill id>", "class:<CLASS>" (one class only), "header:<readable>"
+    (a header the file defines, e.g. Library Books), "root:<root>" (Character, Holidays ...)."""
+    root = r["root"] if isinstance(r["root"], str) else None
+    if root == "ROOTS.HiddenQuestTriggers":
+        return "hidden"
+    if isinstance(r["event"], str):
+        return "event:" + r["event"].removeprefix("EVENTS.")
+    if isinstance(r["prof"], str) or num(r["prof"]):
+        return f"prof:{r['prof'] if isinstance(r['prof'], str) else num(r['prof'])}"
+    cl = node["classes"]
+    names = [magic(c) for c in cl.values()] if cl is not None and hasattr(cl, "values") else []
+    if len(names) == 1 and names[0]:
+        return "class:" + names[0]
+    if isinstance(r["named"], str):
+        return "header:" + r["named"]
+    if root:
+        return "root:" + root.removeprefix("ROOTS.")
+    return None
+
+
 def walk(lua, roots) -> dict:
     lua.execute(WALKER)
     q_list, n_list, i_list = lua.globals().SANDBOX_WALK(roots)
@@ -197,7 +257,10 @@ def walk(lua, roots) -> dict:
         node = r["node"]
         q = num(node["id"])
         rec = quests.setdefault(q, {"giver": [], "coords": [], "level": None, "races": None, "pre": [], "map": num(r["map"])})
-        rec["giver"] = sorted(set(rec["giver"]) | set(ids(node["qg"]) + ids(node["qgs"])))
+        own = ids(node["qg"]) + ids(node["qgs"])
+        rec["giver"] = sorted(set(rec["giver"]) | set(own or ids(r["sideqg"])))
+        if num(node["sourceQuestNumRequired"]):  # "any N of" the list: kept apart (our preGroup means all of them)
+            rec["preNum"] = num(node["sourceQuestNumRequired"])
         rec["coords"] += [c for c in coords(node) if c not in rec["coords"]]
         if num(node["lvl"]):
             rec["level"] = num(node["lvl"])
@@ -205,6 +268,13 @@ def walk(lua, roots) -> dict:
         if races is not None:
             rec["races"] = races["__magic"] if hasattr(races, "values") and races["__magic"] is not None else (num(races) or rec["races"])
         rec["pre"] = sorted(set(rec["pre"]) | set(ids(node["sourceQuest"]) + ids(node["sourceQuests"])))
+        if r["maps"] is not None and not rec.get("maps"):
+            rec["maps"] = [num(m) for m in r["maps"].values() if num(m)]
+        if num(r["inst"]) and not rec.get("inst"):
+            rec["inst"] = num(r["inst"])
+        cat = category(r, node)
+        if cat and not rec.get("cat"):
+            rec["cat"] = cat
     for r in n_list.values():
         node = r["node"]
         for c in coords(node)[:1]:

@@ -209,6 +209,58 @@ def lua_string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+FDB_DUNGEON_COUNTS = {"instances": 0, "bosses": 0, "matched": 0, "bossLoot": 0}
+
+
+def fdb_dungeons(fdb_data, data, dungeons: dict, creatures: dict) -> None:
+    """ForeverDB's dungeons and raids that classic-db lacks (PLAN.md F2, 2026-11-19: Forever's own instances, world
+    bosses, events) join `dungeon`, bosses in order by encounter id; a boss's creature by name (classic-db's names and
+    ForeverDB's; only a name meaning one creature), else 0. The drops its players counted on Forever's own bosses
+    (Loot.lua's bosses without a creature id, `bossLoot`) go into `loot` as fdbK / fdbN: under the creature when the
+    name matched, else under the negative encounter id (Journal reads it for a boss without a creature)."""
+    FDB_DUNGEON_COUNTS.update({k: 0 for k in FDB_DUNGEON_COUNTS})
+    if not fdb_data:
+        return
+    cols, rows = data["creature_template"]
+    by_name = {}
+    if cols:
+        ni, ei = cols.index("Name"), cols.index("Entry")
+        for r in rows:
+            by_name.setdefault(str(r[ni]), set()).add(int(r[ei]))
+    for npc, name in (fdb_data.get("names") or {}).items():
+        by_name.setdefault(str(name), set()).add(int(npc))
+
+    def creature(name):
+        ids = by_name.get(name, set())
+        return next(iter(ids)) if len(ids) == 1 else 0
+
+    boss_creature = {}
+    for mid, d in sorted((int(k), v) for k, v in (fdb_data.get("dungeons") or {}).items()):
+        if mid in dungeons or not d.get("bosses"):
+            continue
+        parts = []
+        for enc, name in d["bosses"]:
+            npc = creature(name)
+            boss_creature[int(enc)] = npc
+            FDB_DUNGEON_COUNTS["bosses"] += 1
+            FDB_DUNGEON_COUNTS["matched"] += 1 if npc else 0
+            parts.append(f"{enc},{npc},{name.replace('|', '/').replace(';', ',')}")
+        lv = (d.get("levels") or []) + ["", ""]
+        dungeons[mid] = "|".join([d["name"].replace("|", "/"), str(lv[0] or ""), str(lv[1] or ""),
+                                  str(d.get("size") or ""), ";".join(parts)])
+        FDB_DUNGEON_COUNTS["instances"] += 1
+    for enc, rec in sorted((int(k), v) for k, v in (fdb_data.get("bossLoot") or {}).items()):
+        counted = {int(i): v for i, v in (rec.get("loot") or {}).items()}
+        if not counted:
+            continue
+        key = boss_creature.get(enc) or creature(rec.get("name") or "") or -enc
+        if key in creatures:
+            continue
+        creatures[key] = "||||||" + pack_values({i: v[0] for i, v in counted.items()}) + "|" + pack_values(
+            {i: v[1] for i, v in counted.items()})
+        FDB_DUNGEON_COUNTS["bossLoot"] += 1
+
+
 def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fdb: pathlib.Path | None = None) -> dict:
     """fdb: data/fdb_forever.json (ForeverDB's addon data, GPL-3.0 + credit): the drops its players counted on bosses,
     as the loot records' fdbK (item -> drops) and fdbN (item -> kills) fields."""
@@ -284,6 +336,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
         if mid not in INSTANCES or mid not in bosses:
             continue
         dungeons[mid] = "|".join([INSTANCES[mid], r["levelMin"], r["levelMax"], r["maxPlayers"], ";".join(bosses[mid])])
+    fdb_dungeons(fdb_data, data, dungeons, creatures)
 
     name = "PRODIGY_Data_Loot"
     folder = out_dir / name

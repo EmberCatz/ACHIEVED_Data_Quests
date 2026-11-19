@@ -12,7 +12,18 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
   "quests": {id: {"title", "level", "minLevel", "objective", "starts": [kind, id], "ends": [kind, id], "seen", "new"}},
   "names": {npc: name}, "vendors": {npc: [name, title, uiMap, x, y, side]} (vendors and trainers seen in Forever),
   "loot": {npc: {item: [drops, kills]}} (boss drops its players counted),
-  "seenBy": {npc: [items]} (seen dropping from a boss, no chance measured)}.
+  "seenBy": {npc: [items]} (seen dropping from a boss, no chance measured),
+  "recipes": {craft spell: {"prof", "name", "skill", "yellow", "green", "grey", "item", "count", "reagents",
+             "learned" ("i<item>" recipe item, "t" trainer, "a" automatic, "" not known), "camp" (camp tier), "new",
+             "classicSkill" (1: the skill is Classic's trainer data, not seen in Forever), "focus" (a place's name),
+             "tools" (item names)}} (2026-11-19: Forever's profession table),
+  "sold": {item: [vendor npc, ...]} (NPCs.lua: who sells it, Forever's vendors included),
+  "itemFacts": {item: {"rep": [[faction name, rank 4-8]], "drop": [creature or object name, chance in 1/10000,
+               1 = Classic data, number of sources]}} (Items.lua, PLAN.md F1),
+  "dungeons": {instance map: {"name", "kind", "size", "levels": [min, max], "bosses": [[encounter, name]],
+              "seen": {encounter: [items players saw it drop]}}} (Dungeons.lua, PLAN.md F2),
+  "bossLoot": {encounter: {"name", "loot": {item: [drops, kills]}, "seen": [items]}} (Loot.lua's bosses without a
+              creature id, matched to Dungeons.lua's encounter by boss name in the same instance)}.
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -26,7 +37,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
-FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua")
+FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -81,10 +92,21 @@ def read(folder: pathlib.Path) -> dict:
     # Forever, kills = looted kills it was measured over): {npc: {item: [drops, kills]}}; bosses without a creature id
     # (some of Forever's own dungeons) can't be matched and stay out
     loot, seen_by = {}, {}
-    for inst in ns.lootDB.inst.values():
+    dungeons = read_dungeons(ns)
+    boss_loot = {}
+    for ikey, inst in ns.lootDB.inst.items():
         for boss in (inst["bosses"] or {}).values():
             npc = boss["npc"]
-            if not isinstance(npc, int):
+            if not isinstance(npc, int):  # (Forever's own bosses: by encounter, PLAN.md F2)
+                enc = encounter_of(dungeons, inst, ikey, str(boss["name"] or ""))
+                if enc:
+                    rec = boss_loot.setdefault(enc, {"name": str(boss["name"]), "loot": {}, "seen": []})
+                    for entry in str(boss["loot"] or "").split(";"):
+                        p = entry.split(":")
+                        if len(p) >= 5 and p[2] == "f" and num(p[0]) and num(p[4]):
+                            rec["loot"][int(p[0])] = [round(float(p[1]) * int(p[4]) / 100), int(p[4])]
+                        elif len(p) >= 3 and p[2] == "f" and num(p[0]):
+                            rec["seen"].append(int(p[0]))
                 continue
             for entry in str(boss["loot"] or "").split(";"):
                 p = entry.split(":")
@@ -96,7 +118,98 @@ def read(folder: pathlib.Path) -> dict:
     meta = ns.meta
     return {"version": str(meta["addon"]), "build": str(meta["build"]), "credit": CREDIT,
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
-            "seenBy": {n: sorted(v) for n, v in seen_by.items()}}
+            "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
+            "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot}
+
+
+def read_dungeons(ns) -> dict:
+    """Dungeons.lua [map] = {n, kind, size, lv "min:max:..", boss "i:encounter:name|..", loot "item:bossIndex:s|c .."}"""
+    out = {}
+    for key, d in (ns.dungeons or {}).items():
+        if not num(str(key)):
+            continue
+        bosses = []
+        for part in str(d["boss"] or "").split("|"):
+            f = part.split(":", 2)
+            if len(f) == 3 and num(f[1]):
+                bosses.append([int(f[1]), f[2]])
+        lv = [num(x) for x in str(d["lv"] or "").split(":")[:2]]
+        seen = {}
+        for part in str(d["loot"] or "").split():
+            f = part.split(":")
+            if len(f) == 3 and f[2] == "s" and num(f[0]) and num(f[1]) and 0 < int(f[1]) <= len(bosses):
+                items = seen.setdefault(bosses[int(f[1]) - 1][0], [])
+                if int(f[0]) not in items:
+                    items.append(int(f[0]))
+        out[int(key)] = {"name": str(d["n"] or ""), "kind": str(d["kind"] or ""), "size": num(str(d["size"])) or 0,
+                         "levels": [x for x in lv if x], "bosses": bosses, "seen": seen}
+    return out
+
+
+def encounter_of(dungeons: dict, inst, ikey, name: str):
+    """The encounter id of a Loot.lua boss: the instance by id (or name), the boss by name"""
+    cand = [d for m, d in dungeons.items() if m == num(str(inst["id"])) or m == num(str(ikey))
+            or d["name"] == str(inst["name"] or "")]
+    for d in cand:
+        for enc, boss in d["bosses"]:
+            if boss == name:
+                return enc
+    return None
+
+
+def sold(ns) -> dict:
+    """NPCs.lua sold[item] = {npc, price, stack, limited, npc, ...}: {item: [npcs]}"""
+    out = {}
+    for item, row in (ns.sold or {}).items():
+        values = [row[i] for i in range(1, len(row) + 1)]
+        npcs = sorted({int(values[i]) for i in range(0, len(values), 4) if isinstance(values[i], (int, float))})
+        if npcs and num(str(item)):
+            out[int(item)] = npcs
+    return out
+
+
+def item_facts(ns) -> dict:
+    """Items.lua [item] = "part|part": r<faction>~<rank> (a reputation reward), d<source>~<chance x10>~<classic>~
+    <sources>~<chance x100> (its likeliest drop source, by name). Only those two parts are kept."""
+    out = {}
+    for item, text in (ns["items"] or {}).items():
+        rec = {}
+        for part in str(text).split("|"):
+            if part[:1] == "r" and "~" in part:
+                name, rank = part[1:].rsplit("~", 1)
+                if rank.isdigit():
+                    rec.setdefault("rep", []).append([name, int(rank)])
+            elif part[:1] == "d" and "~" in part:
+                f = (part[1:].split("~") + ["0"] * 5)[:5]
+                if f[0]:
+                    rec["drop"] = [f[0], int(f[4] or 0) if f[4].isdigit() else 0, int(f[2] == "1"),
+                                   int(f[3]) if f[3].isdigit() else 0]
+        if rec and num(str(item)):
+            out[int(item)] = rec
+    return out
+
+
+def recipes(ns) -> dict:
+    """Recipes.lua: {profession: {{spell, name, skill, yellow, green, grey, item, count, reagents, learned, camp tier,
+    new, skill is Classic trainer data, fewest, most}}} and recipeInfo[spell] (fo = focus name, t = tools)."""
+    info = ns.recipeInfo
+    out = {}
+    for prof, lst in (ns.recipes or {}).items():
+        for r in lst.values():
+            f = [r[i] for i in range(1, 16)]
+            spell = num(str(f[0]))
+            if not spell:
+                continue
+            extra = info[f[0]] if info is not None else None
+            tools = extra["t"] if extra is not None else None
+            out[spell] = {"prof": str(prof), "name": str(f[1]), "skill": int(f[2] or 0), "yellow": int(f[3] or 0),
+                          "green": int(f[4] or 0), "grey": int(f[5] or 0), "item": int(f[6] or 0),
+                          "count": int(f[7] or 1), "reagents": str(f[8] or ""), "learned": str(f[9] or ""),
+                          "camp": int(f[10] or 0), "new": f[11] == 1, "classicSkill": f[12] == 1,
+                          "focus": str(extra["fo"]) if extra is not None and extra["fo"] else "",
+                          "tools": ([str(v) for v in tools.values()] if hasattr(tools, "values") else
+                                    [x.strip() for x in str(tools).split(",") if x.strip()] if tools else [])}
+    return out
 
 
 def copy_fdb_notices(folder: pathlib.Path) -> None:

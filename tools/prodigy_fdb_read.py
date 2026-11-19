@@ -30,7 +30,9 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
            (seconds), "spots": [[uiMap, x, y]] (where players saw it in Forever, else Classic's), "seen"}}
            (Rares.lua, PLAN.md F4),
   "pets": {npc: {"name", "family", "levels": [lo, hi], "rank", "spots": [[uiMap, x, y]], "seen"}} (tameable beasts),
-  "petFamilies": {family: {"name", "diet": [food types], "abilities": [first rank's spell id]}} (Pets.lua, PLAN.md F5)}.
+  "petFamilies": {family: {"name", "diet": [food types], "abilities": [first rank's spell id]}} (Pets.lua, PLAN.md F5),
+  "collections": {"mounts": {spell: [item, source, why]}, "pets": {spell: [item, source, why]},
+                  "titles": {name: how}} (Collections.lua, PLAN.md F6; source = "kind~text~1 seen in Forever")}.
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -45,7 +47,7 @@ ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
 FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
-         "QuestXP.lua", "Rares.lua", "Pets.lua")
+         "QuestXP.lua", "Rares.lua", "Pets.lua", "Collections.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -130,7 +132,7 @@ def read(folder: pathlib.Path) -> dict:
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
             "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,
-            "rares": rares(ns), "pets": pets(ns), "petFamilies": pet_families(ns),
+            "rares": rares(ns), "pets": pets(ns), "petFamilies": pet_families(ns), "collections": collections(ns),
             "questDrops": {int(i): {int(c): float(p) for c, p in v.items()} for i, v in (ns.qdrop or {}).items()
                            if num(str(i))}}
 
@@ -163,6 +165,22 @@ def rares(ns) -> dict:
         out[int(npc)] = {"name": f[0], "levels": [num(f[1]) or 0, num(f[2]) or 0], "rank": num(f[4]) or 0,
                          "respawn": [num(f[7]) or 0, num(f[8]) or 0], "spots": seen or spots(f[12]),
                          "seen": bool(seen)}
+    return out
+
+
+def collections(ns) -> dict:
+    """Collections.lua: collMounts[spell] = name|item|side|level|flags|source|why|class, collPets[spell] =
+    name|item|flags|source|why, collTitles[id] = name|minLevel|flags|how"""
+    out = {"mounts": {}, "pets": {}, "titles": {}}
+    for key, item_i, src_i, why_i in (("collMounts", 1, 5, 6), ("collPets", 1, 3, 4)):
+        for spell, row in (ns[key] or {}).items():
+            f = (str(row).split("|") + [""] * 8)[:8]
+            if num(str(spell)):
+                out["mounts" if key == "collMounts" else "pets"][int(spell)] = [num(f[item_i]) or 0, f[src_i], f[why_i]]
+    for _, row in (ns.collTitles or {}).items():
+        f = (str(row).split("|") + [""] * 4)[:4]
+        if f[0] and f[3]:
+            out["titles"][f[0]] = f[3]
     return out
 
 

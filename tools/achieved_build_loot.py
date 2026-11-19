@@ -1,10 +1,10 @@
-"""Build PRODIGY_Data_Loot from CMaNGOS classic-db (GPL-3.0): creature, skinning and reference loot tables with chances.
+"""Build ACHIEVED_Data_Loot from CMaNGOS classic-db (GPL-3.0): creature, skinning and reference loot tables with chances.
 
-    .venv\\Scripts\\python -I prodigy_build_loot.py <ClassicDB_*.sql.gz> [out_dir] [--commit <classic-db commit>]
+    .venv\\Scripts\\python -I achieved_build_loot.py <ClassicDB_*.sql.gz> [out_dir] [--commit <classic-db commit>]
 
 Source: https://github.com/cmangos/classic-db (Full_DB/ClassicDB_1_12_1_*.sql.gz). The output addon is GPL-3.0 like its
 source and ships this script (tools/) and classic-db's LICENSE.md. Its values are Classic's; Forever may differ, and
-PRODIGY labels them "Classic data".
+ACHIEVED labels them "Classic data".
 
 CMaNGOS loot rules, resolved here (one row = entry, item, ChanceOrQuestChance, groupid, mincountOrRef, maxcount):
 - groupid 0: the item rolls on its own with its chance.
@@ -12,7 +12,7 @@ CMaNGOS loot rules, resolved here (one row = entry, item, ChanceOrQuestChance, g
 - ChanceOrQuestChance < 0: a quest drop (only while you have the quest); the chance is its absolute value.
 - mincountOrRef < 0: a reference: with this row's chance, roll reference_loot_template entry -mincountOrRef,
   maxcount times. References are kept as references (shared world-drop lists would repeat on thousands of creatures)
-  and expanded by PRODIGY when a creature's drops are shown.
+  and expanded by ACHIEVED when a creature's drops are shown.
 - creature_loot_template entry 0 is player insignia loot: skipped.
 
 Output (four data domains in one Data.lua, format 1, fields joined by "|"):
@@ -23,7 +23,7 @@ Output (four data domains in one Data.lua, format 1, fields joined by "|"):
   dungeon[mapID]    = name | levelMin | levelMax | players | bosses     Classic dungeons and raids
                       (instance_template + instance_dungeon_encounters + instance_encounters). bosses: in the
                       game's order, ";"-joined "encounterID,creatureID,name" (creatureID 0 when the credit isn't a
-                      kill). The encounter id is what ENCOUNTER_END reports. Names: English; PRODIGY asks the client
+                      kill). The encounter id is what ENCOUNTER_END reports. Names: English; ACHIEVED asks the client
                       for its own first.
   drops/quest/skin: "gap=chance" tokens, item ids ascending as base-36 gaps, chance in thousandths of a percent (base 36,
   at least 1). refs/skinRefs: the same for reference ids. refRolls: "gap=n" for references rolled n > 1 times.
@@ -164,7 +164,7 @@ def resolve(rows) -> dict:
 
 
 # classic-db lists a few loot tables whose gear all drops at 100 %, ungrouped: Scarlet Judge's reference 34010 (33
-# pieces), Pyrewood Armorer (8). vmangos lists none of them (prodigy_vmangos_compare.py, 2026-11-18), so they're errors,
+# pieces), Pyrewood Armorer (8). vmangos lists none of them (achieved_vmangos_compare.py, 2026-11-18), so they're errors,
 # not "drops every kill". A table with SUSPECT_GEAR or more such gear rows loses those rows. Consumables at 100 % stay
 # (Dalaran Brewmaster's drinks: vmangos agrees).
 SUSPECT_GEAR = 5
@@ -384,40 +384,40 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
         dungeons[mid] = "|".join([INSTANCES[mid], r["levelMin"], r["levelMax"], r["maxPlayers"], ";".join(bosses[mid])])
     fdb_dungeons(fdb_data, data, dungeons, creatures)
 
-    name = "PRODIGY_Data_Loot"
+    name = "ACHIEVED_Data_Loot"
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.toc").write_text(
         "## Interface: 16001\n"
-        + ("## Title: PRODIGY data: loot tables (Classic + Forever)\n" if seen else
-           "## Title: PRODIGY data: loot tables (Classic)\n")
+        + ("## Title: ACHIEVED data: loot tables (Classic + Forever)\n" if seen else
+           "## Title: ACHIEVED data: loot tables (Classic)\n")
         + "## Notes: Creature, skinning, fishing and shared loot tables with drop chances, and Classic's dungeons and bosses, from CMaNGOS classic-db (Classic values).\n"
         + ("## Author: EmberCatz (data: CMaNGOS classic-db contributors, ForeverDB.net players)\n" if seen else
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"
-        "## Dependencies: PRODIGY\n"
-        "## X-PRODIGY-Data: loot, lootref, fishing, dungeon\n"
+        "## Dependencies: ACHIEVED\n"
+        "## X-ACHIEVED-Data: loot, lootref, fishing, dungeon\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + ("## X-Credits: Data from ForeverDB.net (https://foreverdb.net): boss drops its players counted in Forever "
            f"(ForeverDB {(fdb_data or {}).get('version', '?')}; GPL-3.0 with an attribution term, see FDB-NOTICE.txt and "
            "FDB-LICENSE.txt)\n" if seen else "")
         + "\nData.lua\n", encoding="utf-8")
-    lines = ["-- Generated by tools/prodigy_build_loot.py from CMaNGOS classic-db",
+    lines = ["-- Generated by tools/achieved_build_loot.py from CMaNGOS classic-db",
              f"-- (https://github.com/cmangos/classic-db, commit {commit}). GPL-3.0, see LICENSE.md. Don't edit; rebuild."]
     if seen:
         lines.append("-- fdbK / fdbN: Data from ForeverDB.net (https://foreverdb.net), GPL-3.0 + attribution, FDB-NOTICE.txt.")
-    lines += ['PRODIGY:AddData("loot", {', "\tformat = 1,",
+    lines += ['ACHIEVED:AddData("loot", {', "\tformat = 1,",
               '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s", "fdbS:s" },',
               "\trecords = {"]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(creatures.items())]
-    lines += ["\t},", "})", 'PRODIGY:AddData("lootref", {', "\tformat = 1,",
+    lines += ["\t},", "})", 'ACHIEVED:AddData("lootref", {', "\tformat = 1,",
               '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s" },', "\trecords = {"]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(references.items())]
-    lines += ["\t},", "})", 'PRODIGY:AddData("fishing", {', "\tformat = 1,",
+    lines += ["\t},", "})", 'ACHIEVED:AddData("fishing", {', "\tformat = 1,",
               '\tfields = { "skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s" },', "\trecords = {"]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(fishing.items())]
-    lines += ["\t},", "})", 'PRODIGY:AddData("dungeon", {', "\tformat = 1,",
+    lines += ["\t},", "})", 'ACHIEVED:AddData("dungeon", {', "\tformat = 1,",
               '\tfields = { "name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s" },', "\trecords = {"]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(dungeons.items())]
     lines += ["\t},", "})", ""]
@@ -427,9 +427,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
     shutil.copy2(__file__, tools / pathlib.Path(__file__).name)
     if seen:  # GPL-3.0 7(b): ForeverDB's notices travel with the data
         sys.path.insert(0, str(HERE))  # (python -I leaves the script's folder out)
-        from prodigy_fdb_read import copy_fdb_notices
+        from achieved_fdb_read import copy_fdb_notices
         shutil.copy2(fdb, tools / fdb.name)
-        shutil.copy2(HERE / "prodigy_fdb_read.py", tools / "prodigy_fdb_read.py")
+        shutil.copy2(HERE / "achieved_fdb_read.py", tools / "achieved_fdb_read.py")
         copy_fdb_notices(folder)
     return {"folder": folder, "creatures": len(creatures), "fdb": len(seen), "references": len(references), "fishing": len(fishing),
             "dungeons": len(dungeons),

@@ -1,9 +1,9 @@
-# PRODIGY_Data_Quests
+# ACHIEVED_Data_Quests
 
-PRODIGY's own quest dataset for its Quests page: every Classic quest with its zone, levels, race and class limits,
+ACHIEVED's own quest dataset for its Quests page: every Classic quest with its zone, levels, race and class limits,
 who starts and ends it, which quests come before it, its objectives and the creatures it asks you to kill (the
-Bestiarium credits those for quests you did before installing PRODIGY). With it, the Quests page works without
-Questie. When Questie is installed, PRODIGY still uses this data first and takes from Questie only the quests this
+Bestiarium credits those for quests you did before installing ACHIEVED). With it, the Quests page works without
+Questie. When Questie is installed, ACHIEVED still uses this data first and takes from Questie only the quests this
 data doesn't have (Forever's own). It is an optional, load-on-demand data addon: nothing loads until you open the
 Quests page.
 
@@ -15,36 +15,36 @@ Quests page.
 start quests), `creature_template` and `gameobject_template` (names of quest givers).
 
 These are **Classic's** values (4,160 quests that someone can start). WoW: Forever added quests and may have changed
-some, so PRODIGY labels them "Classic data". Quest names are English; PRODIGY shows the game's own title, in your
+some, so ACHIEVED labels them "Classic data". Quest names are English; ACHIEVED shows the game's own title, in your
 language, whenever the client knows the quest.
 
 Since 2026-11-18 it also ships which quest ids **Forever's server never answered for** (`indexes.forever.silent`,
 1,866 ids, 631 of them Classic quests listed here: Naxxramas, Ahn'Qiraj, Zul'Gurub, Silithus, the AQ war effort,
-events). PRODIGY's own `/prodigy probe quests` asked the server for each one (`tools/forever_quests.json`); the Quests
+events). ACHIEVED's own `/achieved probe quests` asked the server for each one (`tools/forever_quests.json`); the Quests
 page leaves them out unless you've done one or have it in your log. A rebuild after the next probe updates the list.
 
 ## License
 
-GPL-3.0, like its source (see `LICENSE.md`). PRODIGY itself is MIT and a separate addon; this one only hands its data
-to PRODIGY through `PRODIGY:AddData`. World of Warcraft content belongs to Blizzard; see classic-db's `COPYRIGHT.md`.
+GPL-3.0, like its source (see `LICENSE.md`). ACHIEVED itself is MIT and a separate addon; this one only hands its data
+to ACHIEVED through `ACHIEVED:AddData`. World of Warcraft content belongs to Blizzard; see classic-db's `COPYRIGHT.md`.
 
 Forever's own quests (1,434 on 2026-11-18: giver, level, zone, prerequisites; the title is the server's) come from
 **AllTheThings** (https://github.com/ATTWoWAddon/AllTheThings, MIT, Copyright (c) 2026 AllTheThings WoW Addon; its
-licence is `ATT-LICENSE.txt`). They are read from ATT's Forever source files by `tools/prodigy_att_read.py` into
-`tools/att_forever.json`; PRODIGY marks them "Data: AllTheThings (Forever)". ATT's code is not used.
+licence is `ATT-LICENSE.txt`). They are read from ATT's Forever source files by `tools/achieved_att_read.py` into
+`tools/att_forever.json`; ACHIEVED marks them "Data: AllTheThings (Forever)". ATT's code is not used.
 
 **Data from ForeverDB.net (https://foreverdb.net):** the turn-ins, objective texts and missing givers of 807 of those
 quests come from the data in ForeverDB's addon (players' recordings; GPL-3.0 with an attribution term, see
-`FDB-NOTICE.txt` and `FDB-LICENSE.txt`), read by `tools/prodigy_fdb_read.py` into `tools/fdb_forever.json`. PRODIGY
+`FDB-NOTICE.txt` and `FDB-LICENSE.txt`), read by `tools/achieved_fdb_read.py` into `tools/fdb_forever.json`. ACHIEVED
 marks those quests "Data: AllTheThings and ForeverDB.net". ForeverDB's code and its website's API are not used.
 
 ## Rebuilding
 
-The build script is included as `tools/prodigy_build_quests.py` (its docstring explains the format and the
+The build script is included as `tools/achieved_build_quests.py` (its docstring explains the format and the
 prerequisite rules).
 
 ```
-python -I tools/prodigy_build_quests.py ClassicDB_1_12_1_z2815.sql.gz <folder above this one> --commit <classic-db commit>
+python -I tools/achieved_build_quests.py ClassicDB_1_12_1_z2815.sql.gz <folder above this one> --commit <classic-db commit>
 ```
 
 Then copy classic-db's `LICENSE.md` next to the output.

@@ -1,6 +1,6 @@
-"""Read ForeverDB's addon data into plain JSON (PRODIGY/PLAN.md item 2, 2026-11-18; the user's go to use it).
+"""Read ForeverDB's addon data into plain JSON (ACHIEVED/PLAN.md item 2, 2026-11-18; the user's go to use it).
 
-    .venv\\Scripts\\python -I prodigy_fdb_read.py [--fdb <folder with ForeverDB's Data/ and NOTICE.txt>]
+    .venv\\Scripts\\python -I achieved_fdb_read.py [--fdb <folder with ForeverDB's Data/ and NOTICE.txt>]
 
 ForeverDB (https://foreverdb.net) ships its data in its addon under GPL-3.0 with one added term (section 7(b)): keep its
 notices and credit "Data from ForeverDB.net (https://foreverdb.net)" where a work lists its credits and sources. Copy

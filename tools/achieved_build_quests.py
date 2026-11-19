@@ -1,11 +1,11 @@
-"""Build PRODIGY_Data_Quests from CMaNGOS classic-db (GPL-3.0): every Classic quest with what the Quests page needs.
+"""Build ACHIEVED_Data_Quests from CMaNGOS classic-db (GPL-3.0): every Classic quest with what the Quests page needs.
 
-    .venv\\Scripts\\python -I prodigy_build_quests.py <ClassicDB_*.sql.gz> [out_dir] [--commit <classic-db commit>]
+    .venv\\Scripts\\python -I achieved_build_quests.py <ClassicDB_*.sql.gz> [out_dir] [--commit <classic-db commit>]
 
 Source: https://github.com/cmangos/classic-db (Full_DB/ClassicDB_1_12_1_*.sql.gz). The output addon is GPL-3.0 like its
-source and ships this script (tools/) and classic-db's LICENSE.md. PRODIGY's own quest dataset: the Quests page works
+source and ships this script (tools/) and classic-db's LICENSE.md. ACHIEVED's own quest dataset: the Quests page works
 from it alone; QuestieDB, when installed, only adds the quests Classic doesn't have (Forever's own). Values are
-Classic's and labelled so. Names are English (classic-db's locales_quest is empty); PRODIGY shows the game's own title
+Classic's and labelled so. Names are English (classic-db's locales_quest is empty); ACHIEVED shows the game's own title
 when the client knows the quest.
 
 Output (domain "quest", one Data.lua, format 1, fields joined by "|", empty field = nil):
@@ -18,10 +18,10 @@ Output (domain "quest", one Data.lua, format 1, fields joined by "|", empty fiel
     that group is negative, otherwise any one). Id lists are decimal, comma separated.
     objectives: the quest log's objectives text ($N, $C, $R stay for the addon to fill in).
     kills: the creatures the quest asks you to kill, "npcID:count,..." (ReqCreatureOrGOId 1-4 when positive; a
-    negative id is a game object). The Bestiarium credits them for quests done before PRODIGY was installed.
+    negative id is a game object). The Bestiarium credits them for quests done before ACHIEVED was installed.
   Quests nobody can start (no creature, object or item starts them) are left out: they are scripted or unused.
-  indexes.forever.silent (2026-11-18): the quest ids Forever's server never answered for (/prodigy probe quests,
-  data/forever_quests.json "silent", from prodigy_quests_compare.py); the Quests page leaves them out.
+  indexes.forever.silent (2026-11-18): the quest ids Forever's server never answered for (/achieved probe quests,
+  data/forever_quests.json "silent", from achieved_quests_compare.py); the Quests page leaves them out.
   qnpc[npcID] / qobject[objectID] = name: the creatures and objects that start or end a listed quest, and the
   creatures a listed quest asks you to kill, so they have names without QuestieDB.
 """
@@ -31,7 +31,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import prodigy_build_loot as loot  # noqa: E402
+import achieved_build_loot as loot  # noqa: E402
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template")
@@ -146,14 +146,14 @@ def giver_names(data, quests: dict) -> tuple:
 
 
 SNAPSHOT = HERE / "data" / "forever_quests.json"
-ATT_FILE = HERE / "data" / "att_forever.json"  # prodigy_att_read.py: AllTheThings' Forever data (MIT)
+ATT_FILE = HERE / "data" / "att_forever.json"  # achieved_att_read.py: AllTheThings' Forever data (MIT)
 ATT_RACES = {"ALLIANCE_ONLY": 77, "HORDE_ONLY": 178}
 
 
 def map_areas(maps, build: str) -> dict:
     """{world map id: AreaTable id} by name (the Quests page files zones under area ids and finds their map by name):
     the top-level area (no parent) named like the map in the client's tables (wago.tools, cached)."""
-    import prodigy_dbcache as dbcache
+    import achieved_dbcache as dbcache
     try:
         ui, areas = dbcache.shipped("UiMap", build), dbcache.shipped("AreaTable", build)
     except Exception as e:  # offline and not cached: no zones, the quests stay out
@@ -169,7 +169,7 @@ def map_areas(maps, build: str) -> dict:
 def instance_areas(insts, build: str) -> dict:
     """{instance Map id: AreaTable id}: the top-level area on that map named like the map (ATT's instanceroot ids are
     Map ids; Forever's own instances have no UiMap row in wago's tables)."""
-    import prodigy_dbcache as dbcache
+    import achieved_dbcache as dbcache
     try:
         maps, areas = dbcache.shipped("Map", build), dbcache.shipped("AreaTable", build)
     except Exception as e:
@@ -186,7 +186,7 @@ def instance_areas(insts, build: str) -> dict:
     return out
 
 
-# ATT's categories (prodigy_att_read.category) -> QuestSort, the negative zoneOrSort Classic uses; for quests without a
+# ATT's categories (achieved_att_read.category) -> QuestSort, the negative zoneOrSort Classic uses; for quests without a
 # map or instance. A profession without a QuestSort (Enchanting, Mining, Skinning) places nothing: left out.
 SORT_PROF = {"ALCHEMY": -181, "BLACKSMITHING": -121, "ARMORSMITH": -121, "WEAPONSMITH": -121, "MASTER_AXESMITH": -121,
              "MASTER_HAMMERSMITH": -121, "MASTER_SWORDSMITH": -121, "LEATHERWORKING": -182,
@@ -198,7 +198,7 @@ SORT_EVENT = {"LUNAR_FESTIVAL": -366, "MIDSUMMER_FIRE_FESTIVAL": -369, "DARKMOON
               "SEASONAL_FISH_WINTER_SQUID": -101}  # any other event: Seasonal (-22), as Classic files Winter Veil
 SORT_CLASS = {"WARLOCK": -61, "WARRIOR": -81, "SHAMAN": -82, "PALADIN": -141, "MAGE": -161, "ROGUE": -162,
               "HUNTER": -261, "PRIEST": -262, "DRUID": -263}
-# PRODIGY's own categories (no QuestSort fits; Modules/Quests.lua names them): below -10000, clear of Blizzard's
+# ACHIEVED's own categories (no QuestSort fits; Modules/Quests.lua names them): below -10000, clear of Blizzard's
 SORT_HEADER = {"Library Books": -10001}
 SORT_ROOT = {"Character": -284}  # Special: the riding quests
 
@@ -218,7 +218,7 @@ def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict,
     needed: preGroup; none when ATT needs only some of them) and givers: ATT's. Where: the first map we know (the
     quest's own, its coordinates', then the maps around it in ATT), else its instance's area, else its category
     (att_sort). ATT's hidden quest triggers are not quests you take: left out."""
-    import prodigy_quests_compare as qc
+    import achieved_quests_compare as qc
     out, names = {}, {}
     for key, q in att.get("quests", {}).items():
         qid = int(key)
@@ -246,8 +246,8 @@ def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict,
     return out, names
 
 
-from prodigy_fdb_read import copy_fdb_notices  # noqa: E402
-FDB_FILE = HERE / "data" / "fdb_forever.json"  # prodigy_fdb_read.py: ForeverDB's addon data (GPL-3.0 + credit)
+from achieved_fdb_read import copy_fdb_notices  # noqa: E402
+FDB_FILE = HERE / "data" / "fdb_forever.json"  # achieved_fdb_read.py: ForeverDB's addon data (GPL-3.0 + credit)
 FDB_CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
 
 
@@ -326,22 +326,22 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         for i, c in enumerate(fdb_data.get("chains") or [], 1):
             chains[i] = "|".join([c["name"].replace("|", "/"), c["why"].replace("|", "/"), ",".join(map(str, c["quests"])),
                                   (c.get("start") or "").replace("|", "/")])
-    name = "PRODIGY_Data_Quests"
+    name = "ACHIEVED_Data_Quests"
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.toc").write_text(
         "## Interface: 16001\n"
-        + ("## Title: PRODIGY data: quests (Classic + Forever)\n"
+        + ("## Title: ACHIEVED data: quests (Classic + Forever)\n"
            "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS "
            "classic-db; Forever's own quests from AllTheThings.\n"
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors)\n"
            if att_ids else
-           "## Title: PRODIGY data: quests (Classic)\n"
+           "## Title: ACHIEVED data: quests (Classic)\n"
            "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS classic-db.\n"
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"
-        "## Dependencies: PRODIGY\n"
-        "## X-PRODIGY-Data: quest, qnpc, qobject, qchain\n"
+        "## Dependencies: ACHIEVED\n"
+        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
@@ -350,19 +350,19 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            "GPL-3.0 with an attribution term, see FDB-NOTICE.txt and FDB-LICENSE.txt)\n" if fdb_ids else "")
         + "\nData.lua\n", encoding="utf-8")
     q = loot.lua_string
-    lines = ["-- Generated by tools/prodigy_build_quests.py from CMaNGOS classic-db",
+    lines = ["-- Generated by tools/achieved_build_quests.py from CMaNGOS classic-db",
              f"-- (https://github.com/cmangos/classic-db, commit {commit}). GPL-3.0, see LICENSE.md. Don't edit; rebuild."]
     if att_ids:
         lines.append(f"-- Forever's own quests: AllTheThings (MIT, ATT-LICENSE.txt), commit {att_commit}.")
     if fdb_ids:
         lines.append(f"-- {FDB_CREDIT}: their turn-ins, objectives and givers (GPL-3.0 + attribution, FDB-NOTICE.txt).")
     lines += [
-             'PRODIGY:AddData("quest", {', "\tformat = 1,",
+             'ACHIEVED:AddData("quest", {', "\tformat = 1,",
              "\tfields = { " + ", ".join(f'"{f}"' for f in FIELDS) + " },", "\trecords = {"]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
     if silent or att_ids or fdb_ids or unoffered:
-        from prodigy_build_data import pack_ids
+        from achieved_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
             lines.append(f"\t\tsilent = {q(pack_ids(sorted(silent)))},")
@@ -374,30 +374,30 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
         lines += ["\t} },"]
     lines += ["})"]
-    lines += ['PRODIGY:AddData("qchain", {', "\tformat = 1,", '\tfields = { "name:s", "why:s", "quests:s", "start:s" },', "\trecords = {"]
+    lines += ['ACHIEVED:AddData("qchain", {', "\tformat = 1,", '\tfields = { "name:s", "why:s", "quests:s", "start:s" },', "\trecords = {"]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(chains.items())]
     lines += ["\t},", "})"]
     for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):
-        lines += [f'PRODIGY:AddData("{domain}", {{', "\tformat = 1,", '\tfields = { "name:s" },', "\trecords = {"]
+        lines += [f'ACHIEVED:AddData("{domain}", {{', "\tformat = 1,", '\tfields = { "name:s" },', "\trecords = {"]
         lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(names.items())]
         lines += ["\t},", "})"]
     lines.append("")
     (folder / "Data.lua").write_text("\n".join(lines), encoding="utf-8")
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
-    for script in (pathlib.Path(__file__), HERE / "prodigy_build_loot.py"):
+    for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py"):
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)
     if att_ids:  # MIT: the notice travels with the data
         shutil.copy2(att_file, tools / att_file.name)
-        shutil.copy2(HERE / "prodigy_att_read.py", tools / "prodigy_att_read.py")
+        shutil.copy2(HERE / "achieved_att_read.py", tools / "achieved_att_read.py")
         lic = HERE / "out" / "att" / "repo" / "LICENSE"
         if lic.exists():
             shutil.copy2(lic, folder / "ATT-LICENSE.txt")
     if fdb_ids:  # GPL-3.0 7(b): ForeverDB's notices travel with the data
         shutil.copy2(fdb, tools / fdb.name)
-        shutil.copy2(HERE / "prodigy_fdb_read.py", tools / "prodigy_fdb_read.py")
+        shutil.copy2(HERE / "achieved_fdb_read.py", tools / "achieved_fdb_read.py")
         copy_fdb_notices(folder)
     return {"folder": folder, "quests": len(quests), "silent": len(silent), "att": len(att_ids), "fdb": len(fdb_ids), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
 

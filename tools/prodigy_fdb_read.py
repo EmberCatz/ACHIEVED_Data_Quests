@@ -25,7 +25,10 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
   "bossLoot": {encounter: {"name", "loot": {item: [drops, kills]}, "seen": [items]}} (Loot.lua's bosses without a
               creature id, matched to Dungeons.lua's encounter by boss name in the same instance),
   "questDrops": {quest item: {creature: drop % per kill}} (QuestXP.lua qdrop: Forever's measured chance first, else
-              classic-db's; PLAN.md F3)}.
+              classic-db's; PLAN.md F3),
+  "rares": {npc: {"name", "levels": [lo, hi], "rank" (creature rank: 2 rare elite, 4 rare), "respawn": [lo, hi]
+           (seconds), "spots": [[uiMap, x, y]] (where players saw it in Forever, else Classic's), "seen"}}
+           (Rares.lua, PLAN.md F4)}.
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -40,7 +43,7 @@ ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
 FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
-         "QuestXP.lua")
+         "QuestXP.lua", "Rares.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -125,8 +128,40 @@ def read(folder: pathlib.Path) -> dict:
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
             "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,
+            "rares": rares(ns),
             "questDrops": {int(i): {int(c): float(p) for c, p in v.items()} for i, v in (ns.qdrop or {}).items()
                            if num(str(i))}}
+
+
+def spots(text: str) -> list:
+    """"1431:61.7,36.8;61.5,39" -> [[1431, 61.7, 36.8], [1431, 61.5, 39.0]] (a map prefix holds until the next)"""
+    out, ui = [], None
+    for tok in str(text or "").replace(" ", ";").split(";"):
+        if ":" in tok:
+            m, tok = tok.split(":", 1)
+            ui = num(m)
+        xy = tok.split(",")
+        if ui and len(xy) == 2:
+            try:
+                out.append([ui, float(xy[0]), float(xy[1])])
+            except ValueError:
+                pass
+    return out
+
+
+def rares(ns) -> dict:
+    """Rares.lua rareRows[npc] = name|lvLo|lvHi|lvSrc|rank|rankSrc|type|respawnLo|respawnHi|look|poolLimit|flags|spawns|
+    seenSpots|seenInfo|loot|inst"""
+    out = {}
+    for npc, row in (ns.rareRows or {}).items():
+        f = (str(row).split("|") + [""] * 17)[:17]
+        if not num(str(npc)):
+            continue
+        seen = spots(f[13])
+        out[int(npc)] = {"name": f[0], "levels": [num(f[1]) or 0, num(f[2]) or 0], "rank": num(f[4]) or 0,
+                         "respawn": [num(f[7]) or 0, num(f[8]) or 0], "spots": seen or spots(f[12]),
+                         "seen": bool(seen)}
+    return out
 
 
 def read_dungeons(ns) -> dict:

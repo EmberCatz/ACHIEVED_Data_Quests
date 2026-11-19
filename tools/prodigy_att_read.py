@@ -236,17 +236,23 @@ def names(att: pathlib.Path) -> dict:
     return out
 
 
+def read(att: pathlib.Path, commit: str) -> tuple[dict, dict, dict]:
+    """(the att_forever.json object, the walked data, collect's result) for a checkout; the watcher uses it too"""
+    got = collect(att)
+    data = walk(got["lua"], got["roots"])
+    data["names"] = names(att)
+    out = {"commit": commit, "license": "MIT, (c) AllTheThings WoW Addon, https://github.com/ATTWoWAddon/AllTheThings",
+           "failed": got["failed"], **{k: {str(i): v for i, v in sorted(d.items())} for k, d in data.items()}}
+    return out, data, got
+
+
 def main() -> None:
     args = sys.argv[1:]
     att = pathlib.Path(args[args.index("--att") + 1]) if "--att" in args else ATT
     if not (att / ".contrib" / ".db" / "forever").exists():
         sys.exit(__doc__)
-    got = collect(att)
-    data = walk(got["lua"], got["roots"])
-    data["names"] = names(att)
     commit = (att.parent / "COMMIT").read_text(encoding="utf-8").strip() if (att.parent / "COMMIT").exists() else "?"
-    out = {"commit": commit, "license": "MIT, (c) AllTheThings WoW Addon, https://github.com/ATTWoWAddon/AllTheThings",
-           "failed": got["failed"], **{k: {str(i): v for i, v in sorted(d.items())} for k, d in data.items()}}
+    out, data, got = read(att, commit)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"ATT {commit[:10]}: {len(data['quests']):,} quests ({sum(1 for q in data['quests'].values() if q['giver']):,} "

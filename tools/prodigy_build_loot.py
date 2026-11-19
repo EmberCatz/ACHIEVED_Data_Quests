@@ -210,6 +210,7 @@ def lua_string(s: str) -> str:
 
 
 FDB_DUNGEON_COUNTS = {"instances": 0, "bosses": 0, "matched": 0, "bossLoot": 0}
+FDB_QUEST_COUNTS = {"creatures": 0, "pairs": 0}  # (F3: what fdbQ added on the last build)
 
 
 def fdb_dungeons(fdb_data, data, dungeons: dict, creatures: dict) -> None:
@@ -265,6 +266,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
     """fdb: data/fdb_forever.json (ForeverDB's addon data, GPL-3.0 + credit): the drops its players counted on bosses,
     as the loot records' fdbK (item -> drops) and fdbN (item -> kills) fields."""
     data = read_dump(dump)
+    FDB_QUEST_COUNTS.update({"creatures": 0, "pairs": 0})
     seen, fdb_data = {}, None
     if fdb and fdb.exists():
         import json
@@ -280,12 +282,31 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
     refs = resolve(ref_rows)
     cols, rows = data["creature_template"]
     ci = {c: cols.index(c) for c in ("Entry", "LootId", "SkinningLootId")}
+    # ForeverDB's quest item chances (PLAN.md F3, QuestXP.lua qdrop: Forever's measured chance first): creature ->
+    # {item: %}, kept only where the creature's own table (with its references) doesn't list the item
+    quest_drops = {}
+    for item, by in ((fdb_data or {}).get("questDrops") or {}).items():
+        for npc, pct in by.items():
+            if float(pct) > 0:
+                quest_drops.setdefault(int(npc), {})[int(item)] = float(pct)
+
+    def listed(t, depth=0):
+        items = set(t["drops"]) | set(t["quest"]) if t else set()
+        for ref in (t or {}).get("refs", {}):
+            r = refs.get(ref)
+            if r and depth < 4:  # (references nest)
+                items |= listed(r, depth + 1)
+        return items
+
     creatures = {}
+    entries = set()
     for r in rows:
         entry, loot_id, skin_id = int(r[ci["Entry"]]), int(r[ci["LootId"]]), int(r[ci["SkinningLootId"]])
+        entries.add(entry)
         lt = loot.get(loot_id) if loot_id else None
         st = skin.get(skin_id) if skin_id else None
-        if not (lt or st or entry in seen):
+        extra = {i: p for i, p in quest_drops.get(entry, {}).items() if i not in listed(lt)}
+        if not (lt or st or entry in seen or extra):
             continue
         empty = {"drops": {}, "quest": {}, "refs": {}, "rolls": {}}
         d, s = encode(lt or empty), encode(st or empty)
@@ -293,6 +314,10 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
         if entry in seen:  # ForeverDB's players' counts: fdbK, fdbN
             fields += [pack_values({i: v[0] for i, v in seen[entry].items()}),
                        pack_values({i: v[1] for i, v in seen[entry].items()})]
+        if extra:  # fdbQ: ForeverDB's quest item chances the table lacks
+            fields = (fields + ["", ""])[:8] + [pack_values({i: thousandths(p) for i, p in extra.items()})]
+            FDB_QUEST_COUNTS["pairs"] += len(extra)
+            FDB_QUEST_COUNTS["creatures"] += 1
         while fields and fields[-1] == "":
             fields.pop()
         if fields:
@@ -362,7 +387,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
     if seen:
         lines.append("-- fdbK / fdbN: Data from ForeverDB.net (https://foreverdb.net), GPL-3.0 + attribution, FDB-NOTICE.txt.")
     lines += ['PRODIGY:AddData("loot", {', "\tformat = 1,",
-              '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s" },',
+              '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s" },',
               "\trecords = {"]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(creatures.items())]
     lines += ["\t},", "})", 'PRODIGY:AddData("lootref", {', "\tformat = 1,",

@@ -23,7 +23,9 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
   "dungeons": {instance map: {"name", "kind", "size", "levels": [min, max], "bosses": [[encounter, name]],
               "seen": {encounter: [items players saw it drop]}}} (Dungeons.lua, PLAN.md F2),
   "bossLoot": {encounter: {"name", "loot": {item: [drops, kills]}, "seen": [items]}} (Loot.lua's bosses without a
-              creature id, matched to Dungeons.lua's encounter by boss name in the same instance)}.
+              creature id, matched to Dungeons.lua's encounter by boss name in the same instance),
+  "questDrops": {quest item: {creature: drop % per kill}} (QuestXP.lua qdrop: Forever's measured chance first, else
+              classic-db's; PLAN.md F3)}.
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -37,14 +39,17 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
-FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua")
+FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
+         "QuestXP.lua")
 
 SANDBOX = r"""
 NS = {}
 function FDB_RUN(code, name)
     local f, err = loadstring(code, name)
     if not f then return false, err end
-    setfenv(f, {})
+    -- pure Lua basics only (QuestXP.lua walks its tables while loading); no io, os, load, require, debug
+    setfenv(f, { pairs = pairs, ipairs = ipairs, next = next, select = select, type = type, tonumber = tonumber,
+        tostring = tostring, string = string, table = table, math = math })
     local ok, e = pcall(f, "ForeverDB", NS)
     return ok, e
 end
@@ -119,7 +124,9 @@ def read(folder: pathlib.Path) -> dict:
     return {"version": str(meta["addon"]), "build": str(meta["build"]), "credit": CREDIT,
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
-            "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot}
+            "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,
+            "questDrops": {int(i): {int(c): float(p) for c, p in v.items()} for i, v in (ns.qdrop or {}).items()
+                           if num(str(i))}}
 
 
 def read_dungeons(ns) -> dict:

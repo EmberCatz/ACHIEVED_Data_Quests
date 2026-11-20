@@ -18,7 +18,7 @@ Output (domain "quest", one Data.lua, format 1, fields joined by "|", empty fiel
     that group is negative, otherwise any one). Id lists are decimal, comma separated.
     objectives: the quest log's objectives text ($N, $C, $R stay for the addon to fill in).
     kills: the creatures the quest asks you to kill, "npcID:count,..." (ReqCreatureOrGOId 1-4 when positive; a
-    negative id is a game object). The Bestiarium credits them for quests done before ACHIEVED was installed.
+    negative id is a game object). The Bestiary credits them for quests done before ACHIEVED was installed.
   Quests nobody can start (no creature, object or item starts them) are left out: they are scripted or unused.
   indexes.forever.silent (2026-11-18): the quest ids Forever's server never answered for (/achieved probe quests,
   data/forever_quests.json "silent", from achieved_quests_compare.py); the Quests page leaves them out.

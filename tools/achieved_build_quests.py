@@ -32,12 +32,11 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import achieved_build_loot as loot  # noqa: E402
+import achieved_schema as schema  # noqa: E402  (every domain's field list)
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template")
-FIELDS = ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
-          "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",
-          "objectives:s", "kills:s")
+FIELDS = schema.fields("quest")  # achieved_schema.py
 
 
 def read_dump(path: pathlib.Path) -> dict:
@@ -357,8 +356,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     if fdb_ids:
         lines.append(f"-- {FDB_CREDIT}: their turn-ins, objectives and givers (GPL-3.0 + attribution, FDB-NOTICE.txt).")
     lines += [
-             'ACHIEVED:AddData("quest", {', "\tformat = 1,",
-             "\tfields = { " + ", ".join(f'"{f}"' for f in FIELDS) + " },", "\trecords = {"]
+             *schema.head("quest")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
     if silent or att_ids or fdb_ids or unoffered:
@@ -374,18 +372,18 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
         lines += ["\t} },"]
     lines += ["})"]
-    lines += ['ACHIEVED:AddData("qchain", {', "\tformat = 1,", '\tfields = { "name:s", "why:s", "quests:s", "start:s" },', "\trecords = {"]
+    lines += schema.head("qchain")
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(chains.items())]
     lines += ["\t},", "})"]
     for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):
-        lines += [f'ACHIEVED:AddData("{domain}", {{', "\tformat = 1,", '\tfields = { "name:s" },', "\trecords = {"]
+        lines += schema.head(domain)
         lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(names.items())]
         lines += ["\t},", "})"]
     lines.append("")
     (folder / "Data.lua").write_text("\n".join(lines), encoding="utf-8")
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
-    for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py"):
+    for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py", HERE / "achieved_schema.py"):
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)

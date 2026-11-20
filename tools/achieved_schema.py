@@ -1,0 +1,83 @@
+"""The field lists of every ACHIEVED data domain: the one place they are written down (2026-11-20).
+
+The build scripts (achieved_build_items.py, _loot.py, _quests.py) write each domain's `fields = { ... }` line from
+here, and the scripts that read a built record back by position take its width from here. The addon itself
+(ACHIEVED/Core/Data.lua) reads the list from the `fields` line of each Data.lua, so this file is also what Lua sees:
+modules then read a record's fields by name (`rec.dropsBy`).
+
+Rules:
+- A new field only goes at the END of its domain's list. Data parts of one domain may differ by trailing fields
+  (Core/Data.lua keeps the longer list; shorter records decode with the rest nil); a field in the middle shifts every
+  record. tests_achieved/test_schema.py checks that each list extends what the shipped Data.lua files hold.
+- Types: s string, n number, b 0/1 (Core/Data.lua's decoder).
+- Changing a list here changes the build output: rebuild, test, then copy over the data addon as usual.
+"""
+
+DOMAINS: dict[str, tuple[str, ...]] = {
+    # ACHIEVED_Data_Items (achieved_build_items.py)
+    "gear": ("class:n", "subclass:n", "slot:n", "quality:n", "ilvl:n", "req:n", "classes:n", "races:n", "bonding:n",
+             "set:n", "armor:n", "dps:n", "speed:n", "stats:s", "forever:b", "name:s"),
+    "itemsrc": ("drops:s", "dropN:n", "world:b", "vendors:s", "quests:s", "objects:s", "objectN:n", "containers:s",
+                "pickpocket:s", "starts:n", "dropsBy:s", "rep:s", "zones:s"),
+    "classic": ("none:s",),  # records empty: the id lists sit in its `ids` index
+    "tame": ("family:n", "minLevel:n", "maxLevel:n", "rank:n", "name:s", "speed:n", "teaches:s"),
+    "cooking": ("item:n", "skill:n", "source:n", "reagents:s", "name:s", "level:n", "bonus:s", "focus:n", "tools:s",
+                "yellow:n", "green:n", "grey:n"),
+    "recipe": ("skill:n", "req:n", "source:n", "item:n", "name:s", "reagents:s", "kind:s", "slot:n", "spec:n",
+               "focus:n", "tools:s", "level:n", "quality:n", "yellow:n", "green:n", "grey:n"),
+    "npcpos": ("name:s", "spawns:s", "side:s", "type:n", "rank:n", "level:s", "respawn:s"),
+    "trainer": ("npcs:s",),
+    "petfamily": ("name:s", "diet:s", "abilities:s", "spec:s", "mods:s", "ranks:s"),
+    "collect": ("kind:s", "item:n", "source:s", "why:s"),
+    "titlehow": ("name:s", "how:s"),
+    "camp": ("skill:n", "req:n", "source:n", "item:n", "name:s", "reagents:s", "kind:s", "slot:n", "spec:n",
+             "focus:n", "tools:s", "level:n", "quality:n", "yellow:n", "green:n", "grey:n", "tier:n", "fx:s", "kit:n"),
+    "favor": ("name:s", "side:s", "prof:n", "items:s"),
+    "favorcrate": ("favor:n", "fill:s", "level:n"),
+    "untame": ("family:n", "minLevel:n", "maxLevel:n", "rank:n", "name:s"),
+    # ACHIEVED_Data_Loot (achieved_build_loot.py)
+    "loot": ("drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s",
+             "fdbS:s"),
+    "lootref": ("drops:s", "quest:s", "refs:s", "refRolls:s"),
+    "fishing": ("skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s"),
+    "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s"),
+    # ACHIEVED_Data_Quests (achieved_build_quests.py)
+    "quest": ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
+              "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",
+              "objectives:s", "kills:s"),
+    "qchain": ("name:s", "why:s", "quests:s", "start:s"),
+    "qnpc": ("name:s",),
+    "qobject": ("name:s",),
+}
+
+# which data addon holds which domains (the test reads their Data.lua)
+ADDONS: dict[str, tuple[str, ...]] = {
+    "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
+                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame"),
+    "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon"),
+    "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject"),
+}
+
+
+def fields(domain: str) -> tuple[str, ...]:
+    return DOMAINS[domain]
+
+
+def width(domain: str) -> int:
+    """How many fields a record of the domain has (for padding a split record)."""
+    return len(DOMAINS[domain])
+
+
+def index(domain: str, name: str) -> int:
+    """A field's position in the record (0-based), by its name without the type."""
+    return [f.split(":")[0] for f in DOMAINS[domain]].index(name)
+
+
+def fields_line(domain: str) -> str:
+    """The Data.lua line: '\\tfields = { "a:s", "b:n" },'"""
+    return "\tfields = { " + ", ".join(f'"{f}"' for f in DOMAINS[domain]) + " },"
+
+
+def head(domain: str) -> list[str]:
+    """The lines that open a domain in Data.lua, up to its `records = {`."""
+    return [f'ACHIEVED:AddData("{domain}", {{', "\tformat = 1,", fields_line(domain), "\trecords = {"]

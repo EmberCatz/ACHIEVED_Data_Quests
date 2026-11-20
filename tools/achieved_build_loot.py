@@ -35,6 +35,8 @@ import shutil
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))  # (python -I leaves the script's folder out)
+import achieved_schema as schema  # noqa: E402  (every domain's field list)
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 TABLES = ("creature_template", "creature_loot_template", "skinning_loot_template", "reference_loot_template",
           "fishing_loot_template", "skill_fishing_base_level", "instance_template", "instance_encounters",
@@ -275,7 +277,7 @@ def fdb_dungeons(fdb_data, data, dungeons: dict, creatures: dict) -> None:
             key = by_enc.get(enc) or -enc
             if not items:
                 continue
-            f = (creatures.get(key, "").split("|") + [""] * 10)[:10]
+            f = (creatures.get(key, "").split("|") + [""] * schema.width("loot"))[:schema.width("loot")]
             f[9] = pack_values({int(i): 1 for i in items})
             while f and f[-1] == "":
                 f.pop()
@@ -407,24 +409,20 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
              f"-- (https://github.com/cmangos/classic-db, commit {commit}). GPL-3.0, see LICENSE.md. Don't edit; rebuild."]
     if seen:
         lines.append("-- fdbK / fdbN: Data from ForeverDB.net (https://foreverdb.net), GPL-3.0 + attribution, FDB-NOTICE.txt.")
-    lines += ['ACHIEVED:AddData("loot", {', "\tformat = 1,",
-              '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s", "fdbS:s" },',
-              "\trecords = {"]
+    lines += schema.head("loot")
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(creatures.items())]
-    lines += ["\t},", "})", 'ACHIEVED:AddData("lootref", {', "\tformat = 1,",
-              '\tfields = { "drops:s", "quest:s", "refs:s", "refRolls:s" },', "\trecords = {"]
+    lines += ["\t},", "})", *schema.head("lootref")]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(references.items())]
-    lines += ["\t},", "})", 'ACHIEVED:AddData("fishing", {', "\tformat = 1,",
-              '\tfields = { "skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s" },', "\trecords = {"]
+    lines += ["\t},", "})", *schema.head("fishing")]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(fishing.items())]
-    lines += ["\t},", "})", 'ACHIEVED:AddData("dungeon", {', "\tformat = 1,",
-              '\tfields = { "name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s" },', "\trecords = {"]
+    lines += ["\t},", "})", *schema.head("dungeon")]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(dungeons.items())]
     lines += ["\t},", "})", ""]
     (folder / "Data.lua").write_text("\n".join(lines), encoding="utf-8")
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
     shutil.copy2(__file__, tools / pathlib.Path(__file__).name)
+    shutil.copy2(HERE / "achieved_schema.py", tools / "achieved_schema.py")
     if seen:  # GPL-3.0 7(b): ForeverDB's notices travel with the data
         sys.path.insert(0, str(HERE))  # (python -I leaves the script's folder out)
         from achieved_fdb_read import copy_fdb_notices

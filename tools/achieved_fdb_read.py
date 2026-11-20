@@ -30,7 +30,8 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
            (seconds), "spots": [[uiMap, x, y]] (where players saw it in Forever, else Classic's), "seen"}}
            (Rares.lua, PLAN.md F4),
   "pets": {npc: {"name", "family", "levels": [lo, hi], "rank", "spots": [[uiMap, x, y]], "seen"}} (tameable beasts),
-  "petFamilies": {family: {"name", "diet": [food types], "abilities": [first rank's spell id]}} (Pets.lua, PLAN.md F5),
+  "petFamilies": {family: {"name", "diet": [food types], "abilities": [first rank's spell id], "ranks": [[ability, [[spell,
+                 pet level], ...]], ...]}} (Pets.lua, PLAN.md F5),
   "collections": {"mounts": {spell: [item, source, why]}, "pets": {spell: [item, source, why]},
                   "titles": {name: how}} (Collections.lua, PLAN.md F6; source = "kind~text~1 seen in Forever"),
   "unoffered": [Classic quests players were most likely never offered in Forever] (QuestClassic.lua qcGone, a guess),
@@ -242,14 +243,17 @@ def pet_families(ns) -> dict:
     """Pets.lua petFamilies[family] = {n, diet = {..}, abilities = {{n, ranks = {{id, lv}}}}}"""
     out = {}
     for fam, f in (ns.petFamilies or {}).items():
-        abilities = []
+        abilities, ranks_out = [], []
         for a in (f["abilities"] or {}).values():
             ranks = a["ranks"]
             first = ranks[1] if ranks is not None else None
             if first is not None and first["id"]:
                 abilities.append(int(first["id"]))
+                # every rank (2026-11-20, the Hunter pets panel): [name, [[spell, pet level], ...]]
+                ranks_out.append([str(a["n"] or ""), [[int(r["id"]), int(r["lv"] or 0)] for r in ranks.values()
+                                                       if r is not None and r["id"]]])
         out[int(fam)] = {"name": str(f["n"] or ""), "diet": [str(d) for d in (f["diet"] or {}).values()],
-                         "abilities": abilities}
+                         "abilities": abilities, "ranks": ranks_out}
     return out
 
 

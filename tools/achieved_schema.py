@@ -18,7 +18,7 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "gear": ("class:n", "subclass:n", "slot:n", "quality:n", "ilvl:n", "req:n", "classes:n", "races:n", "bonding:n",
              "set:n", "armor:n", "dps:n", "speed:n", "stats:s", "forever:b", "name:s"),
     "itemsrc": ("drops:s", "dropN:n", "world:b", "vendors:s", "quests:s", "objects:s", "objectN:n", "containers:s",
-                "pickpocket:s", "starts:n", "dropsBy:s", "rep:s", "zones:s"),
+                "pickpocket:s", "starts:n", "dropsBy:s", "rep:s", "zones:s", "only:n"),
     "classic": ("none:s",),  # records empty: the id lists sit in its `ids` index
     "tame": ("family:n", "minLevel:n", "maxLevel:n", "rank:n", "name:s", "speed:n", "teaches:s", "zone:n"),
     "cooking": ("item:n", "skill:n", "source:n", "reagents:s", "name:s", "level:n", "bonus:s", "focus:n", "tools:s",
@@ -27,6 +27,8 @@ DOMAINS: dict[str, tuple[str, ...]] = {
                "focus:n", "tools:s", "level:n", "quality:n", "yellow:n", "green:n", "grey:n"),
     "npcpos": ("name:s", "spawns:s", "side:s", "type:n", "rank:n", "level:s", "respawn:s"),
     "trainer": ("npcs:s",),
+    # (2026-11-22) the craft spells each trainer teaches (npc_trainer + its template): Current Zone lists them per trainer
+    "teach": ("spells:s",),
     "petfamily": ("name:s", "diet:s", "abilities:s", "spec:s", "mods:s", "ranks:s"),
     "collect": ("kind:s", "item:n", "source:s", "why:s"),
     "titlehow": ("name:s", "how:s"),
@@ -43,11 +45,14 @@ DOMAINS: dict[str, tuple[str, ...]] = {
              "fdbS:s"),
     "lootref": ("drops:s", "quest:s", "refs:s", "refRolls:s"),
     "fishing": ("skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s"),
-    "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s"),
+    "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s", "zones:s"),
     # ACHIEVED_Data_Quests (achieved_build_quests.py)
     "quest": ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
               "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",
-              "objectives:s", "kills:s"),
+              "objectives:s", "kills:s", "startZones:s", "kind:n"),
+    # (2026-11-22) Library Books: the book item that starts the quest, the zones it is found in, how many books a
+    # milestone quest needs, its side
+    "qbook": ("item:n", "zones:s", "need:n", "side:s"),
     "qchain": ("name:s", "why:s", "quests:s", "start:s"),
     "qnpc": ("name:s",),
     "qobject": ("name:s",),
@@ -56,9 +61,9 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 # which data addon holds which domains (the test reads their Data.lua)
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
-                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone"),
+                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach"),
     "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon"),
-    "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject"),
+    "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook"),
 }
 
 

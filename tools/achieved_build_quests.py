@@ -35,7 +35,8 @@ import achieved_build_loot as loot  # noqa: E402
 import achieved_schema as schema  # noqa: E402  (every domain's field list)
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
-          "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template")
+          "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template", "creature",
+          "gameobject")
 FIELDS = schema.fields("quest")  # achieved_schema.py
 
 
@@ -245,6 +246,107 @@ def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict,
     return out, names
 
 
+# Where a quest is offered and what kind it is (2026-11-22, the user's ask: Current Zone lists every quest you can take
+# in the zone, dungeon, raid, PvP and other zones' quests under their own headings) -----------------------------------
+# kind: the client's Map.InstanceType of the quest's zone (ZoneOrSort's area): 1 dungeon, 2 raid, 3 PvP (battlegrounds,
+# arenas); also 3 for QuestSort Battlegrounds (-25) and quest type 41 (PvP)
+KIND_OF_INSTANCE = {1: 1, 2: 2, 3: 3, 4: 3}
+PVP_SORTS, PVP_TYPE = {-25}, 41
+
+
+def quest_kinds(quests: dict, types: dict, build: str) -> dict:
+    """{quest: kind} for dungeon, raid and PvP quests (see KIND_OF_INSTANCE)"""
+    import achieved_dbcache as dbcache
+    try:
+        maps, areas = dbcache.shipped("Map", build), dbcache.shipped("AreaTable", build)
+    except Exception as e:
+        print(f"No client tables for {build} ({e}): quests get no kind", file=sys.stderr)
+        return {}
+
+    def get(table, key):
+        return table.get(key) or table.get(str(key))
+    out = {}
+    for qid, rec in quests.items():
+        f = rec.split("|")
+        zone = num(f[3]) if len(f) > 3 else 0
+        kind = 0
+        if zone > 0:
+            a = get(areas, zone)
+            m = a and get(maps, num(a.get("ContinentID")))
+            kind = KIND_OF_INSTANCE.get(num(m.get("InstanceType")), 0) if m else 0
+        if zone in PVP_SORTS or types.get(qid) == PVP_TYPE:
+            kind = 3
+        if kind:
+            out[qid] = kind
+    return out
+
+
+def start_zones(data, quests: dict, att: dict | None) -> dict:
+    """{quest: {uiMap}}: the zones its givers stand in. Classic's givers by classic-db's spawns (creature, gameobject)
+    placed in the client's zone rectangles (achieved_build_items.zone_rects); Forever's by ATT's coordinates (the
+    quest's own, its givers', aqd / hqd's)."""
+    import achieved_build_items as items
+    rects = items.zone_rects(items.ZONE_BUILD)
+    if not rects:
+        return {}
+    npc_zones = items.creature_zones(data, rects)
+    obj_zones = {}
+    for r in rows(data, "gameobject"):
+        m, x, y = num(r["map"]), float(r["position_x"]), float(r["position_y"])
+        for z in rects:
+            if z[0] == m and z[1] <= x <= z[2] and z[3] <= y <= z[4]:
+                obj_zones.setdefault(num(r["id"]), set()).add(z[5])
+                break
+    att_q = (att or {}).get("quests") or {}
+    att_npc = {int(k): v for k, v in ((att or {}).get("npcs") or {}).items()}
+    out = {}
+    for qid, rec in quests.items():
+        f = rec.split("|")
+        zs = set()
+        for i, table in ((10, npc_zones), (11, obj_zones)):
+            for g in (f[i].split(",") if len(f) > i and f[i] else []):
+                zs |= table.get(int(g), set())
+        a = att_q.get(str(qid))
+        if a and not zs:
+            for c in (a.get("coords") or []) + (a.get("giverAt") or []):
+                if len(c) > 2 and c[2]:
+                    zs.add(c[2])
+            for g in a.get("giver") or []:
+                c = att_npc.get(g)
+                if c and len(c) > 2 and c[2]:
+                    zs.add(c[2])
+        if zs:
+            out[qid] = zs
+    return out
+
+
+def book_records(att: dict | None, quests: dict) -> dict:
+    """{quest: record} for qbook: Forever's Library Books (ATT's "Library Books" header; 2026-11-22). A book quest: the
+    book item that starts it and the zones it is found in; a milestone ("Friend of the Library"): how many books it
+    needs (ATT's sourceQuestNumRequired). side: A / H from ATT's races."""
+    out = {}
+    for key, q in ((att or {}).get("quests") or {}).items():
+        if q.get("cat") != "header:Library Books" or int(key) not in quests:
+            continue
+        side = {"ALLIANCE_ONLY": "A", "HORDE_ONLY": "H"}.get(q.get("races"), "")
+        fields = [str(q.get("item") or ""), ids(q.get("ownMaps") or []), str(q.get("preNum") or ""), side]
+        while fields and fields[-1] == "":
+            fields.pop()
+        if fields:
+            out[int(key)] = "|".join(fields)
+    return out
+
+
+def with_tail(rec: str, *tail: str) -> str:
+    """A quest record with trailing fields after objectives/kills (padded to the schema's position)."""
+    f = rec.split("|")
+    f += [""] * (len(FIELDS) - len(tail) - len(f))
+    f += list(tail)
+    while f and f[-1] == "":
+        f.pop()
+    return "|".join(f)
+
+
 from achieved_fdb_read import copy_fdb_notices  # noqa: E402
 FDB_FILE = HERE / "data" / "fdb_forever.json"  # achieved_fdb_read.py: ForeverDB's addon data (GPL-3.0 + credit)
 FDB_CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
@@ -295,11 +397,12 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         snap = json.loads(forever.read_text(encoding="utf-8"))
         silent, titles = snap.get("silent") or [], snap.get("titles") or {}
     npc_names, obj_names = giver_names(data, quests)
-    att_ids, att_commit = [], None
+    att_ids, att_commit, att_json = [], None, None
     att_file = att
     if att_file and att_file.exists() and titles:
         import json
         att_data = json.loads(att_file.read_text(encoding="utf-8"))
+        att_json = att_data
         aq = att_data.get("quests", {}).values()
         maps = ({q.get("map") for q in aq} | {c[2] for q in aq for c in q.get("coords") or [] if len(c) > 2}
                 | {m for q in aq for m in q.get("maps") or []})
@@ -325,6 +428,16 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         for i, c in enumerate(fdb_data.get("chains") or [], 1):
             chains[i] = "|".join([c["name"].replace("|", "/"), c["why"].replace("|", "/"), ",".join(map(str, c["quests"])),
                                   (c.get("start") or "").replace("|", "/")])
+    # where each quest is offered and its kind (2026-11-22), Library Books
+    types = {num(r["entry"]): num(r.get("Type")) for r in rows(data, "quest_template")}
+    kinds = quest_kinds(quests, types, build_id)
+    starts = start_zones(data, quests, att_json)
+    for qid in list(quests):
+        z, k = starts.get(qid), kinds.get(qid)
+        if z or k:
+            quests[qid] = with_tail(quests[qid], ids(z or []), str(k or ""))
+    books = book_records(att_json, quests)
+    print(f"Quests with a giver's zone: {len(starts):,}, dungeon/raid/PvP: {len(kinds):,}, library books: {len(books)}")
     name = "ACHIEVED_Data_Quests"
     folder = out_dir / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -340,7 +453,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain\n"
+        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
@@ -374,6 +487,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += ["})"]
     lines += schema.head("qchain")
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(chains.items())]
+    lines += ["\t},", "})"]
+    lines += schema.head("qbook")
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(books.items())]
     lines += ["\t},", "})"]
     for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):
         lines += schema.head(domain)

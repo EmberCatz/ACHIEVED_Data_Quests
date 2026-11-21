@@ -23,6 +23,12 @@ Since 2026-11-18 it also ships which quest ids **Forever's server never answered
 events). ACHIEVED's own `/achieved probe quests` asked the server for each one (`tools/forever_quests.json`); the Quests
 page leaves them out unless you've done one or have it in your log. A rebuild after the next probe updates the list.
 
+Since 2026-11-22, for ACHIEVED's Current Zone page: `quest` fields `startZones` (the zones, as uiMaps, where the
+quest's givers stand: classic-db's creature and gameobject spawns placed in the client's zone rectangles, else
+AllTheThings' coordinates) and `kind` (1 dungeon, 2 raid, 3 PvP: the client's Map.InstanceType of the quest's zone,
+QuestSort Battlegrounds, quest type 41); and `qbook`, Forever's Library Books from AllTheThings: each book quest's book
+item and the zones it is found in, and how many books each milestone quest needs.
+
 ## License
 
 GPL-3.0, like its source (see `LICENSE.md`). ACHIEVED itself is MIT and a separate addon; this one only hands its data

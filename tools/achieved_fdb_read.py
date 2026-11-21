@@ -30,6 +30,7 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
            (seconds), "spots": [[uiMap, x, y]] (where players saw it in Forever, else Classic's), "seen"}}
            (Rares.lua, PLAN.md F4),
   "pets": {npc: {"name", "family", "levels": [lo, hi], "rank", "spots": [[uiMap, x, y]], "seen"}} (tameable beasts),
+  "creatureLevels": {npc: [lo, hi]} (Gather.lua: skinnable creatures' levels),
   "petFamilies": {family: {"name", "diet": [food types], "abilities": [first rank's spell id], "ranks": [[ability, [[spell,
                  pet level], ...]], ...]}} (Pets.lua, PLAN.md F5),
   "collections": {"mounts": {spell: [item, source, why]}, "pets": {spell: [item, source, why]},
@@ -56,7 +57,7 @@ OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
 FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
          "QuestXP.lua", "Rares.lua", "Pets.lua", "Collections.lua", "QuestClassic.lua", "SpecialQuests.lua",
-         "Camp.lua", "Favor.lua")
+         "Camp.lua", "Favor.lua", "Gather.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -149,7 +150,7 @@ def read(folder: pathlib.Path) -> dict:
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
             "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,
-            "rares": rares(ns), "pets": pets(ns), "petFamilies": pet_families(ns), "collections": collections(ns),
+            "rares": rares(ns), "pets": pets(ns), "creatureLevels": creature_levels(ns), "petFamilies": pet_families(ns), "collections": collections(ns),
             "unoffered": sorted(int(k) for k in (ns.qcGone or {}).keys() if num(str(k))),
             "chains": chains(ns), "camp": camp(ns), "favor": favor(ns),
             "questDrops": {int(i): {int(c): float(p) for c, p in v.items()} for i, v in (ns.qdrop or {}).items()
@@ -220,6 +221,20 @@ def collections(ns) -> dict:
         f = (str(row).split("|") + [""] * 4)[:4]
         if f[0] and f[3]:
             out["titles"][f[0]] = f[3]
+    return out
+
+
+def creature_levels(ns) -> dict:
+    """Gather.lua gatherData.kinds[i] = {n, p, sk, lv = {lo, hi}, npc = {...}} (skinnable creatures and more):
+    {npc: [lo, hi]} (2026-11-20: levels for tameable beasts no other source has)"""
+    out = {}
+    for g in ((ns.gatherData or {})["kinds"] or {}).values():
+        lv = g["lv"]
+        if lv is None or not num(str(lv[1] or "")):
+            continue
+        for npc in (g["npc"] or {}).values():
+            if num(str(npc)):
+                out.setdefault(int(npc), [int(lv[1]), int(lv[2] or lv[1])])
     return out
 
 

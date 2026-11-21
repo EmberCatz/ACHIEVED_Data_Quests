@@ -16,6 +16,8 @@ node, so the tree can be walked without ATT's parser. We read data only, no ATT 
 Writes data/att_forever.json: {"commit", "license", "quests": {id: {giver, coords, level, races, pre, map,
 maps (every map it sits in, outer first), inst (an instance's Map id), cat (see category()), preNum (pre is "any N of")}},
 "vendors": {npc: [items]}, "drops": {npc: [items]}, "rewards": {quest: [items]}, "npcs": {npc: [x, y, map]}, "names": {npc: [name, title]},
+"beasts": {npc: {name, family, levels, zone, teaches: [the spells of the ability ranks it teaches]}} (Beast Training),
+"zones": {uiMap: ATT's zone tree, see zone_tree()} (2026-11-20, Current Zone's Completion view),
 "failed": [files that didn't run]}. Every record in it is ATT's (MIT; the notice ships with anything built from it).
 """
 import json
@@ -306,11 +308,345 @@ def names(att: pathlib.Path) -> dict:
     return out
 
 
+# Forever's Beast Training (2026-11-20, the Hunter pets page: Forever's tameable beasts and what each teaches): ATT lists,
+# per ability rank (the spell that teaches it), every creature that knows it, commented "Name (Family, levels, Zone)"
+BEAST_FILE = pathlib.Path("character") / "hunter" / "beast training.lua"
+RANK = re.compile(r"recipeID = (\d+),\s*--[^\n]*\[Rank \d+\]")
+BEAST = re.compile(r"(\d+),\s*-- (.*?) \(([^,()]+), (\d+)(?:-(\d+))?, ([^)]*)\)")
+
+
+def beasts(att: pathlib.Path) -> dict:
+    """{npc: {"name", "family" (ATT's English name), "levels": [lo, hi], "zone", "teaches": [spell, ...]}}"""
+    path = att / ".contrib" / ".db" / "forever" / BEAST_FILE
+    if not path.exists():
+        return {}
+    out = {}
+    for block in re.split(r"\n\t\t\{\n", path.read_text(encoding="utf-8", errors="replace")):
+        m = RANK.search(block)
+        if not m:
+            continue
+        for npc, name, family, lo, hi, zone in BEAST.findall(block):
+            b = out.setdefault(int(npc), {"name": name.strip(), "family": family.strip(),
+                                          "levels": [int(lo), int(hi or lo)], "zone": zone.strip(), "teaches": []})
+            if int(m.group(1)) not in b["teaches"]:
+                b["teaches"].append(int(m.group(1)))
+    return out
+
+
+# What AllTheThings lists per zone (2026-11-20, the user's ask: Current Zone's Completion view "like All The Things"):
+# its zone tree as headers of things to collect. One pass collects the shared lists vendors link to (a header with a
+# `symselector`: the common vendor armour sets, the PvP gear), the second files every node under the map it sits in.
+ZONE_WALKER = r"""
+function SANDBOX_ZONES(roots, skip)
+    local function num(v) if type(v) == "number" then return v end end
+    local function hdr(v) if type(v) == "table" then return rawget(v, "__magic") end end
+    local function copy(ctx, k, v) local c = {} for a, b in pairs(ctx) do c[a] = b end c[k] = v return c end
+    local LEAF = { __args = true, sym = true, cost = true, provider = true, providers = true, races = true,
+        classes = true, coord = true, coords = true, crs = true, minReputation = true, maxReputation = true }
+    -- pass 1: symselector name -> the item nodes under it; and which of those lists are PvP's
+    local SYM, SYMPVP, seen1 = {}, {}, {}
+    local function gather(t, out, seen)
+        if type(t) ~= "table" or seen[t] then return end
+        seen[t] = true
+        local f = rawget(t, "__f")
+        if f == "objective" then return end
+        if f == "i" and num(rawget(t, "id")) then out[#out + 1] = t end
+        for k, v in pairs(t) do if type(v) == "table" and not LEAF[k] then gather(v, out, seen) end end
+    end
+    local function pass1(t, root)
+        if type(t) ~= "table" or seen1[t] then return end
+        seen1[t] = true
+        local f = rawget(t, "__f")
+        if f == "root" and hdr(rawget(t, "id")) then root = hdr(rawget(t, "id")) end
+        local name = hdr(rawget(t, "symselector"))
+        if name then
+            local list = SYM[name] or {}
+            SYM[name] = list
+            gather(rawget(t, "groups"), list, {})
+            if root == "ROOTS.PVP" then SYMPVP[name] = true end
+        end
+        for k, v in pairs(t) do if type(v) == "table" and not LEAF[k] then pass1(v, root) end end
+        local args = rawget(t, "__args")
+        if type(args) == "table" then for _, v in pairs(args) do pass1(v, root) end end
+    end
+    pass1(roots, nil)
+    -- pass 2
+    local OUT, seen = {}, {}
+    local function add(e) OUT[#OUT + 1] = e e.n = #OUT return e end
+    local function symItems(holder, sym, ctx)
+        if type(sym) ~= "table" then return end
+        for _, cmd in ipairs(sym) do
+            local names = {}
+            if type(cmd) == "table" and rawget(cmd, "__f") == "SymSelector.select" and type(rawget(cmd, "id")) == "string" then
+                names[1] = "SymSelector." .. rawget(cmd, "id")
+            elseif type(cmd) == "table" and cmd[1] == "select" and cmd[2] == "itemID" then
+                for i = 3, #cmd do
+                    if num(cmd[i]) then add({ cat = "item", id = cmd[i], holder = holder, zone = ctx.zone, header = ctx.header, sym = true }) end
+                end
+            elseif type(cmd) == "table" and cmd[1] == "select" and cmd[2] == "symselector" then
+                for i = 3, #cmd do if hdr(cmd[i]) then names[#names + 1] = hdr(cmd[i]) end end
+            end
+            for _, name in ipairs(names) do
+                for _, node in ipairs(SYM[name] or {}) do
+                    add({ cat = "item", id = rawget(node, "id"), node = node, holder = holder, zone = ctx.zone,
+                        header = ctx.header, sym = true, pvp = SYMPVP[name] == true })
+                end
+            end
+        end
+    end
+    local function visit(t, ctx)
+        if type(t) ~= "table" or seen[t] then return end
+        seen[t] = true
+        local f = rawget(t, "__f")
+        local id = rawget(t, "id")
+        if f then
+            if f == "objective" then return end
+            if f == "root" and hdr(id) then
+                ctx = copy(ctx, "root", hdr(id))
+                if skip[hdr(id)] then return end
+            end
+            if f == "applyevent" then return end -- (holiday content: only while the event runs)
+            if f == "maproot" or f == "instanceroot" or f == "m" then
+                local map = f == "m" and num(id) or (num(rawget(t, "arg2")) or num(id))
+                if map then ctx = copy(ctx, "zone", map) end
+                if f == "instanceroot" then ctx = copy(ctx, "inst", true) end
+            end
+            if rawget(t, "races") ~= nil then ctx = copy(ctx, "races", rawget(t, "races")) end
+            if rawget(t, "classes") ~= nil then ctx = copy(ctx, "classes", rawget(t, "classes")) end
+            if f == "n" and hdr(id) then ctx = copy(ctx, "header", hdr(id)) end
+            if f == "explorationHeader" then ctx = copy(ctx, "header", "EXPLORATION") end
+            local base = { id = id, node = t, zone = ctx.zone, header = ctx.header, races = ctx.races, classes = ctx.classes,
+                holder = ctx.holder, inst = ctx.inst }
+            if f == "q" and num(id) then
+                base.cat = "quest"
+                add(base)
+                return -- (its items are rewards: the item sources have them)
+            elseif f == "n" and num(id) then
+                base.cat = "npc"
+                local e = add(base)
+                symItems(e, rawget(t, "sym"), ctx)
+                ctx = copy(ctx, "holder", e)
+            elseif f == "o" and num(id) then
+                base.cat = "object"
+                ctx = copy(ctx, "holder", add(base))
+            elseif f == "e" and num(id) then
+                base.cat = "encounter"
+                ctx = copy(ctx, "holder", add(base))
+            elseif f == "i" and num(id) then
+                base.cat = "item"
+                add(base)
+                return -- (what an item holds isn't the zone's)
+            elseif f == "recipe" and num(id) then
+                base.cat = "recipe"
+                add(base)
+                return
+            elseif (f == "ach" or f == "fp" or f == "exploration") and num(id) then
+                base.cat = f
+                add(base)
+            elseif f == "faction" and (num(id) or hdr(id)) then
+                base.cat = "faction"
+                base.id = num(id) or hdr(id)
+                add(base)
+            end
+        end
+        for k, v in pairs(t) do if type(v) == "table" and not LEAF[k] then visit(v, ctx) end end
+        local args = rawget(t, "__args")
+        if type(args) == "table" then for _, v in pairs(args) do visit(v, ctx) end end
+    end
+    visit(roots, {})
+    return OUT
+end
+"""
+# Roots whose content isn't a zone's for good: holidays and world events (only while they run), hidden triggers
+ZONE_SKIP = ("ROOTS.Holidays", "ROOTS.WorldEvents", "ROOTS.HiddenQuestTriggers", "ROOTS.Promotions", "ROOTS.WorldDrops")
+HORDE_RACES = {"ORC", "UNDEAD", "TAUREN", "TROLL", "SKYBORNE_HORDE", "GOBLIN", "BLOODELF"}
+ALLIANCE_RACES = {"HUMAN", "DWARF", "NIGHTELF", "GNOME", "SKYBORNE_ALLIANCE", "DRAENEI"}
+CLASS_BITS = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 4, "ROGUE": 8, "PRIEST": 16, "SHAMAN": 64, "MAGE": 128,
+              "WARLOCK": 256, "DRUID": 1024}
+STANDINGS = {"HATED": 1, "HOSTILE": 2, "UNFRIENDLY": 3, "NEUTRAL": 4, "FRIENDLY": 5, "HONORED": 6, "REVERED": 7,
+             "EXALTED": 8}
+REP_STEPS = ((42000, 8), (21000, 7), (9000, 6), (3000, 5), (0, 4))  # (reputation points, standing reached)
+HONOR = 1792  # the Honor Points currency
+MARKS = {20558, 20559, 20560, 274895}  # Warsong Gulch, Arathi Basin, Alterac Valley, Darkspear Islands marks of honor
+HEADERS_SELL = {"VENDORS", "RIDING_TRAINER"}
+HEADERS_RARE = {"RARES", "WORLD_BOSSES"}
+
+
+def side(races) -> str:
+    """"H", "A" or "" from ATT's races field (HORDE_ONLY, ALLIANCE_ONLY, or a list of race constants)"""
+    if races is None:
+        return ""
+    m = magic(races)
+    if m:
+        return "H" if m == "HORDE_ONLY" else "A" if m == "ALLIANCE_ONLY" else ""
+    if not hasattr(races, "values"):
+        return ""
+    sides = set()
+    for r in races.values():
+        name = magic(r)
+        sides.add("H" if name in HORDE_RACES else "A" if name in ALLIANCE_RACES else "?")
+    return sides.pop() if len(sides) == 1 and "?" not in sides else ""
+
+
+def class_mask(classes) -> int:
+    if classes is None or not hasattr(classes, "values"):
+        return 0
+    bits = [CLASS_BITS.get(magic(c) or "", 0) for c in classes.values()]
+    return sum(set(bits)) if all(bits) else 0
+
+
+def reputation(node):
+    """(faction name or id, standing 1-8) the node needs, or None"""
+    if node is None:
+        return None
+    rep = node["minReputation"]
+    if rep is None or not hasattr(rep, "values"):
+        return None
+    fac, val = rep[1], rep[2]
+    fac = magic(fac) or num(fac)
+    stand = STANDINGS.get(magic(val) or "") if magic(val) else next((s for p, s in REP_STEPS if (num(val) or 0) >= p), 4)
+    return [fac, stand] if fac and stand else None
+
+
+def pvp_cost(node) -> bool:
+    cost = node["cost"] if node is not None else None
+    if cost is None or not hasattr(cost, "values"):
+        return False
+    for c in cost.values():
+        if hasattr(c, "values") and ((c[1] == "c" and num(c[2]) == HONOR) or (c[1] == "i" and num(c[2]) in MARKS)):
+            return True
+    return False
+
+
+def zone_tree(lua, roots) -> dict:
+    """{uiMap: {"quests": [entry], "vendors" | "rares" | "bosses" | "treasures" | "other" | "trainers": [holder],
+    "drops": [entry], "ach" | "explore": [id], "fp" | "factions": [entry]}}; entry = {"id", "side", "cls", "rep",
+    "pvp"} (only the flags it has), holder = entry + "items": [entry]. A holder (vendor, rare, chest) is filed under
+    the map of its first coordinate, else the map it's listed in."""
+    lua.execute(ZONE_WALKER)
+    skip = lua.table_from({k: True for k in ZONE_SKIP})
+    out: dict = {}
+    holders: dict = {}  # the walker's entry number -> its record
+
+    def zone_of(e):
+        if e["cat"] in ("npc", "object", "encounter"):
+            for c in coords(e["node"])[:1]:
+                if c[2]:
+                    return c[2]
+        return num(e["zone"])
+
+    def flags(e, node=None) -> dict:
+        r = {"id": num(e["id"]) if num(e["id"]) else e["id"]}
+        s = side(e["races"])
+        if s:
+            r["side"] = s
+        m = class_mask(e["classes"])
+        if m:
+            r["cls"] = m
+        rep = reputation(node if node is not None else e["node"])
+        if rep:
+            r["rep"] = rep
+        if e["pvp"] or pvp_cost(node if node is not None else e["node"]):
+            r["pvp"] = 1
+        return r
+
+    def bucket_of(e) -> str:
+        cat, header = e["cat"], e["header"]
+        if cat == "object":
+            return "treasures"
+        if cat == "encounter":
+            return "bosses"
+        if header in HEADERS_SELL:
+            return "vendors"
+        if header in HEADERS_RARE:
+            return "rares"
+        if header == "PROFESSIONS":
+            return "trainers"
+        return "other"
+
+    def zone(z):
+        return out.setdefault(z, {})
+
+    for e in lua.globals().SANDBOX_ZONES(roots, skip).values():
+        cat = e["cat"]
+        if cat in ("npc", "object", "encounter"):
+            z = zone_of(e)
+            if not z:
+                continue
+            rec = flags(e)
+            if cat == "encounter":
+                crs = ids(e["node"]["crs"]) + ids(e["node"]["cr"])
+                rec["enc"], rec["id"] = rec["id"], crs[0] if crs else 0
+            rec["items"] = []
+            b = bucket_of(e)
+            holders[e["n"]] = rec
+            if b in ("trainers", "other") and cat == "npc":
+                rec["_bucket"], rec["_zone"] = b, z  # filed once it has items (other) or always (trainers)
+                if b == "trainers":
+                    zone(z).setdefault("trainers", []).append(rec)
+                continue
+            zone(z).setdefault(b, []).append(rec)
+        elif cat in ("item", "recipe"):
+            holder = e["holder"]
+            rec = flags(e, e["node"])
+            if cat == "recipe":
+                rec["spell"] = 1
+            if holder is not None:
+                h = holders.get(holder["n"])
+                if h is None:
+                    continue
+                if h.get("_bucket") == "other" and not h["items"]:
+                    zone(h["_zone"]).setdefault("other", []).append(h)
+                if rec["id"] not in [x["id"] for x in h["items"]]:
+                    h["items"].append(rec)
+                continue
+            z = num(e["zone"])
+            if not z:
+                continue
+            b = "drops" if e["header"] == "ZONE_DROPS" else "loose"
+            zone(z).setdefault(b, []).append(rec)
+        elif cat == "quest":
+            z = num(e["zone"])
+            if z:
+                zone(z).setdefault("quests", []).append(flags(e))
+        elif cat in ("ach", "exploration"):
+            z = num(e["zone"])
+            if z:
+                zone(z).setdefault("ach" if cat == "ach" else "explore", []).append(num(e["id"]))
+        elif cat in ("fp", "faction"):
+            z = num(e["zone"])
+            if z:
+                zone(z).setdefault("fp" if cat == "fp" else "factions", []).append(flags(e))
+    for z in out.values():
+        for b in list(z):
+            for h in z[b]:
+                if isinstance(h, dict):
+                    h.pop("_bucket", None)
+                    h.pop("_zone", None)
+    return out
+
+
+# Flight paths' and chests' names are in ATT's comments too: fp(23, {	-- Orgrimmar, Durotar / o(3239, {	-- Benedict's Chest
+FP_OBJ = re.compile(r"\b(fp|o)\((\d+),\s*\{?[ \t]*--[ \t]*([^\n\[]+?)[ \t]*(?:\[[AH]\])?[ \t]*$", re.M)
+
+
+def node_names(att: pathlib.Path) -> dict:
+    """{"fp": {id: name}, "o": {id: name}}, the first seen wins"""
+    out = {"fp": {}, "o": {}}
+    for path in sorted((att / ".contrib" / ".db" / "forever").rglob("*.lua")):
+        for m in FP_OBJ.finditer(path.read_text(encoding="utf-8", errors="replace")):
+            out[m.group(1)].setdefault(int(m.group(2)), m.group(3).strip())
+    return out
+
+
 def read(att: pathlib.Path, commit: str) -> tuple[dict, dict, dict]:
     """(the att_forever.json object, the walked data, collect's result) for a checkout; the watcher uses it too"""
     got = collect(att)
     data = walk(got["lua"], got["roots"])
     data["names"] = names(att)
+    data["beasts"] = beasts(att)
+    data["zones"] = zone_tree(got["lua"], got["roots"])
+    data["nodeNames"] = node_names(att)
     out = {"commit": commit, "license": "MIT, (c) AllTheThings WoW Addon, https://github.com/ATTWoWAddon/AllTheThings",
            "failed": got["failed"], **{k: {str(i): v for i, v in sorted(d.items())} for k, d in data.items()}}
     return out, data, got

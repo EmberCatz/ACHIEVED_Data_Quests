@@ -20,7 +20,7 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "itemsrc": ("drops:s", "dropN:n", "world:b", "vendors:s", "quests:s", "objects:s", "objectN:n", "containers:s",
                 "pickpocket:s", "starts:n", "dropsBy:s", "rep:s", "zones:s"),
     "classic": ("none:s",),  # records empty: the id lists sit in its `ids` index
-    "tame": ("family:n", "minLevel:n", "maxLevel:n", "rank:n", "name:s", "speed:n", "teaches:s"),
+    "tame": ("family:n", "minLevel:n", "maxLevel:n", "rank:n", "name:s", "speed:n", "teaches:s", "zone:n"),
     "cooking": ("item:n", "skill:n", "source:n", "reagents:s", "name:s", "level:n", "bonus:s", "focus:n", "tools:s",
                 "yellow:n", "green:n", "grey:n"),
     "recipe": ("skill:n", "req:n", "source:n", "item:n", "name:s", "reagents:s", "kind:s", "slot:n", "spec:n",
@@ -35,6 +35,9 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "favor": ("name:s", "side:s", "prof:n", "items:s"),
     "favorcrate": ("favor:n", "fill:s", "level:n"),
     "untame": ("family:n", "minLevel:n", "maxLevel:n", "rank:n", "name:s"),
+    # AllTheThings' zone tree per uiMap (2026-11-20, Current Zone's Completion view; achieved_build_items.zone_records)
+    "zone": ("quests:s", "vendors:s", "rares:s", "bosses:s", "treasures:s", "drops:s", "other:s", "trainers:s",
+             "ach:s", "explore:s", "fp:s", "factions:s", "names:s"),
     # ACHIEVED_Data_Loot (achieved_build_loot.py)
     "loot": ("drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s",
              "fdbS:s"),
@@ -53,7 +56,7 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 # which data addon holds which domains (the test reads their Data.lua)
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
-                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame"),
+                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone"),
     "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon"),
     "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject"),
 }

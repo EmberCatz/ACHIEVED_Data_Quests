@@ -29,6 +29,9 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "trainer": ("npcs:s",),
     # (2026-11-22) the craft spells each trainer teaches (npc_trainer + its template): Current Zone lists them per trainer
     "teach": ("spells:s",),
+    # (2026-11-22) instance entrances: instance Map id -> its name, the zones (uiMaps) ATT places its entrance in, and the
+    # world positions of its entrance triggers ("continent:x:y;...", npcpos' spawn format; placed in game by Where.Place)
+    "entrance": ("name:s", "zones:s", "spots:s"),
     "petfamily": ("name:s", "diet:s", "abilities:s", "spec:s", "mods:s", "ranks:s"),
     "collect": ("kind:s", "item:n", "source:s", "why:s"),
     "titlehow": ("name:s", "how:s"),
@@ -45,7 +48,7 @@ DOMAINS: dict[str, tuple[str, ...]] = {
              "fdbS:s"),
     "lootref": ("drops:s", "quest:s", "refs:s", "refRolls:s"),
     "fishing": ("skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s"),
-    "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s", "zones:s"),
+    "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s"),
     # ACHIEVED_Data_Quests (achieved_build_quests.py)
     "quest": ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
               "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",
@@ -61,7 +64,7 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 # which data addon holds which domains (the test reads their Data.lua)
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
-                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach"),
+                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance"),
     "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon"),
     "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook"),
 }

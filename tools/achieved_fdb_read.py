@@ -1,4 +1,4 @@
-"""Read ForeverDB's addon data into plain JSON (ACHIEVED/PLAN.md item 2, 2026-11-18; the user's go to use it).
+"""Read ForeverDB's addon data into plain JSON (ACHIEVED/docs/PLAN.md item 2, 2026-11-18; the user's go to use it).
 
     .venv\\Scripts\\python -I achieved_fdb_read.py [--fdb <folder with ForeverDB's Data/ and NOTICE.txt>]
 

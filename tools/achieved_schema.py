@@ -32,6 +32,13 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     # (2026-11-22) instance entrances: instance Map id -> its name, the zones (uiMaps) ATT places its entrance in, and the
     # world positions of its entrance triggers ("continent:x:y;...", npcpos' spawn format; placed in game by Where.Place)
     "entrance": ("name:s", "zones:s", "spots:s"),
+    # (2026-11-24) what kind of vendor an NPC is (achieved_vendor_types.KINDS) and whether it repairs: the mini list's
+    # second icon on a vendor; and the professions whose recipes it sells (skill lines, most first)
+    "vendor": ("kind:s", "repair:b", "lines:s"),
+    # (2026-11-25) weapon masters: the weapon skills each teaches, "skill spell:cost in copper,..." (Current Zone, mini list)
+    "weapon": ("skills:s",),
+    # (2026-11-25) world events and holidays: ACHIEVED's key for the event, the creatures only it spawns, its quests
+    "event": ("key:s", "npcs:s", "quests:s"),
     "petfamily": ("name:s", "diet:s", "abilities:s", "spec:s", "mods:s", "ranks:s"),
     "collect": ("kind:s", "item:n", "source:s", "why:s"),
     "titlehow": ("name:s", "how:s"),
@@ -64,7 +71,8 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 # which data addon holds which domains (the test reads their Data.lua)
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
-                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance"),
+                            "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance",
+                            "vendor", "weapon", "event"),
     "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon"),
     "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook"),
 }

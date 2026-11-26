@@ -7,7 +7,7 @@
 ## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook
 ## X-License: GPL-3.0
 ## X-Source: https://github.com/cmangos/classic-db @ c33f90b8eeb3f8bacb53d5cbfee45075c80b416c
-## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ 84596b11b1c96612b770b375c9a495f5876d13f2 (MIT, see ATT-LICENSE.txt)
-## X-Credits: Data from ForeverDB.net (https://foreverdb.net): turn-ins, objectives and givers of Forever's own quests (ForeverDB 0.74.0 (1.60.1.71037); GPL-3.0 with an attribution term, see FDB-NOTICE.txt and FDB-LICENSE.txt)
+## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ 0b14eb6ccb55d16c48531bed794735bf97100441 (MIT, see ATT-LICENSE.txt)
+## X-Credits: Data from ForeverDB.net (https://foreverdb.net): turn-ins, objectives and givers of Forever's own quests (ForeverDB 0.76.1 (1.60.1.71037); GPL-3.0 with an attribution term, see FDB-NOTICE.txt and FDB-LICENSE.txt)
 
 Data.lua

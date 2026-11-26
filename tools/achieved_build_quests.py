@@ -374,6 +374,13 @@ def fdb_fill(quests: dict, fdb: dict, classic: set) -> tuple[list, dict, dict]:
                 fields[col] = str(r[1])
                 if r[0] == "n" and names.get(str(r[1])):
                     npc_names[r[1]] = text(names[str(r[1])])
+        # (2026-11-26) ForeverDB records the one turn-in someone saw. A quest given by several NPCs (the Library books:
+        # each faction's librarian, 211022 / 211033) whose recorded turn-in is one of them is turned in at any of them:
+        # one alone flipped between rebuilds and showed the other faction the wrong NPC
+        starters = [x for x in fields[10].split(",") if x]
+        enders = [x for x in fields[13].split(",") if x]
+        if len(starters) > 1 and enders and set(enders) < set(starters):
+            fields[13] = ",".join(starters)
         if not fields[15] and f.get("objective"):
             fields[15] = text(f["objective"])
         if fields != before:

@@ -1,4 +1,4 @@
-"""Read AllTheThings' Forever source data into plain JSON (step 3 of ACHIEVED/PLAN.md, 2026-11-18).
+"""Read AllTheThings' Forever source data into plain JSON (step 3 of ACHIEVED/docs/PLAN.md, 2026-11-18).
 
     .venv\\Scripts\\python -I achieved_att_read.py [--att <folder with .contrib/.db/forever>]
 

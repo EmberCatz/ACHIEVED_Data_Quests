@@ -34,10 +34,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import achieved_build_loot as loot  # noqa: E402
 import achieved_schema as schema  # noqa: E402  (every domain's field list)
+import achieved_quest_facts as facts  # noqa: E402  (what a quest asks for, gives, where; Forever's corrections)
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template", "creature",
-          "gameobject")
+          "gameobject", "gameobject_loot_template")
 FIELDS = schema.fields("quest")  # achieved_schema.py
 
 
@@ -227,8 +228,9 @@ def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict,
         if qid in classic or qid in silent or not title or qc.PLACEHOLDER.search(title) or q.get("cat") == "hidden":
             continue
         maps = [q.get("map")] + [c[2] for c in q.get("coords") or [] if len(c) > 2] + list(reversed(q.get("maps") or []))
+        at = [c[2] for c in q.get("giverAt") or [] if len(c) > 2]  # last: a book's librarian is not the quest's zone
         zone = (next((areas[m] for m in maps if m in areas), None) or (inst_areas or {}).get(q.get("inst"))
-                or att_sort(q.get("cat")))
+                or att_sort(q.get("cat")) or next((areas[m] for m in at if m in areas), None))
         if not zone:
             continue
         givers = q.get("giver") or []
@@ -338,14 +340,11 @@ def book_records(att: dict | None, quests: dict) -> dict:
     return out
 
 
-def with_tail(rec: str, *tail: str) -> str:
-    """A quest record with trailing fields after objectives/kills (padded to the schema's position)."""
-    f = rec.split("|")
-    f += [""] * (len(FIELDS) - len(tail) - len(f))
-    f += list(tail)
-    while f and f[-1] == "":
-        f.pop()
-    return "|".join(f)
+def with_fields(rec: str, **values: str) -> str:
+    """A quest record with these fields set."""
+    f = facts.unpack(rec)
+    f.update(values)
+    return facts.pack(f)
 
 
 from achieved_fdb_read import copy_fdb_notices  # noqa: E402
@@ -416,7 +415,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         att_json = att_data
         aq = att_data.get("quests", {}).values()
         maps = ({q.get("map") for q in aq} | {c[2] for q in aq for c in q.get("coords") or [] if len(c) > 2}
-                | {m for q in aq for m in q.get("maps") or []})
+                | {m for q in aq for m in q.get("maps") or []}
+                | {c[2] for q in aq for c in q.get("giverAt") or [] if len(c) > 2})
         extra, extra_names = att_quests(att_data, titles, set(quests), set(silent), map_areas(maps, build_id),
                                         instance_areas({q["inst"] for q in aq if q.get("inst")}, build_id))
         quests.update(extra)
@@ -439,6 +439,25 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         for i, c in enumerate(fdb_data.get("chains") or [], 1):
             chains[i] = "|".join([c["name"].replace("|", "/"), c["why"].replace("|", "/"), ",".join(map(str, c["quests"])),
                                   (c.get("start") or "").replace("|", "/")])
+    # (2026-11-29) what each quest asks for and gives; what Forever changed; where it starts, ends and is done
+    fdb_json = fdb_data if fdb_version else None
+    own = set(att_ids)
+    if fdb_json:
+        seen_maps = {facts.code_spot(c)[0] for e in (fdb_json.get("questSeen") or {}).values()
+                     for c in (e.get("s"), e.get("e")) if c}
+        added = facts.add_seen(quests, fdb_json, titles, set(silent), map_areas(seen_maps, build_id) if seen_maps else {})
+        own |= set(added)
+        fdb_ids = sorted(set(fdb_ids) | set(added))
+        print(f"Forever quests only ForeverDB's players met: {len(added)}")
+    item_names = {num(r["entry"]): text(r.get("name")) for r in rows(data, "item_template")}
+    template = {num(r["entry"]): r for r in rows(data, "quest_template")}
+    touched = facts.apply(quests, template, fdb_json, att_json, titles, item_names, own)
+    print(f"Changed in Forever: {len(touched['changed'])}, measured XP: {len(touched['xp'])}, Forever spots: {len(touched['seen'])}")
+    for qid, rec in quests.items():  # names of givers and turn-ins the corrections brought in
+        f = facts.unpack(rec)
+        for i in facts.ids_of(f["startNpcs"]) + facts.ids_of(f["endNpcs"]):
+            if i not in npc_names and ((fdb_json or {}).get("names") or {}).get(str(i)):
+                npc_names[i] = text(fdb_json["names"][str(i)])
     api_ids, api_cleared = [], 0
     if fdbapi and fdbapi.get("quests"):  # (2026-11-28) ForeverDB's API, after the addon data: fills what is still empty
         import achieved_fdbapi_merge as fm
@@ -456,9 +475,34 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     starts = start_zones(data, quests, att_json)
     for qid in list(quests):
         z, k = starts.get(qid), kinds.get(qid)
+        # (2026-11-29) one giver and players were seen taking it: that zone (the rectangles put Elwynn's south in Duskwood)
+        f = facts.unpack(quests[qid])
+        if f["at"] and f["startNpcs"].count(",") == 0 and not f["startObjects"] and not f["startItems"]:
+            z = {facts.code_spot(f["at"])[0]}
         if z or k:
-            quests[qid] = with_tail(quests[qid], ids(z or []), str(k or ""))
+            quests[qid] = with_fields(quests[qid], startZones=ids(z or []), kind=str(k or ""))
     books = book_records(att_json, quests)
+    # the places of givers, turn-ins and targets (qnpc / qobject spawns), the objects quest items lie in
+    need = {i for rec in quests.values() for i in facts.ids_of(facts.unpack(rec)["need"])}
+    in_objects = facts.item_objects(rows(data, "gameobject_template"), rows(data, "gameobject_loot_template"), need)
+    npc_at, obj_at = facts.places(rows(data, "creature"), rows(data, "gameobject"), quests, att_json, fdb_json, build_id,
+                                  in_objects)
+    obj_classic = {num(r["entry"]): text(r["name"]) for r in rows(data, "gameobject_template")}
+    for i in obj_at:
+        if obj_classic.get(i):
+            obj_names.setdefault(i, obj_classic[i])
+    npc_classic = {num(r["Entry"]): text(r["Name"]) for r in rows(data, "creature_template")}
+    for i in npc_at:
+        if npc_classic.get(i):
+            npc_names.setdefault(i, npc_classic[i])
+    # a poster Forever moved has a new object id: it carries the name of the one it replaces
+    for rec in quests.values():
+        f = facts.unpack(rec)
+        for col in ("startObjects", "endObjects"):
+            known = [obj_names[i] for i in facts.ids_of(f[col]) if obj_names.get(i)]
+            for i in facts.ids_of(f[col]):
+                if known and i not in obj_names:
+                    obj_names[i] = known[0]
     print(f"Quests with a giver's zone: {len(starts):,}, dungeon/raid/PvP: {len(kinds):,}, library books: {len(books)}")
     name = "ACHIEVED_Data_Quests"
     folder = out_dir / name
@@ -480,7 +524,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
            if att_ids else "")
-        + (f"## X-Credits: {FDB_CREDIT}: turn-ins, objectives and givers of Forever's own quests (ForeverDB {fdb_version}; "
+        + (f"## X-Credits: {FDB_CREDIT}: turn-ins, objectives, givers, XP, changes and places of Forever's quests (ForeverDB {fdb_version}; "
            "GPL-3.0 with an attribution term, see FDB-NOTICE.txt and FDB-LICENSE.txt)\n" if fdb_ids else "")
         + (f"## X-Credits-API: {FDB_CREDIT}: givers and turn-ins, which quests players saw in Forever (ForeverDB API, "
            f"build {fdbapi['build']}; GPL-3.0 with an attribution term)\n" if api_ids or api_cleared else "")
@@ -499,7 +543,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
     credited = sorted(set(fdb_ids) | set(api_ids))
-    if silent or att_ids or credited or unoffered:
+    if silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"]:
         from achieved_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
@@ -510,6 +554,10 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\tfdb = {q(pack_ids(credited))},")
         if unoffered:
             lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
+        # (2026-11-29) Classic quests Forever changed; quests with players' XP; quests with spots players saw in Forever
+        for key in ("changed", "xp", "seen"):
+            if touched[key]:
+                lines.append(f"\t\t{key} = {q(pack_ids(touched[key]))},")
         lines += ["\t} },"]
     lines += ["})"]
     lines += schema.head("qchain")
@@ -518,9 +566,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += schema.head("qbook")
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(books.items())]
     lines += ["\t},", "})"]
-    for domain, names in (("qnpc", npc_names), ("qobject", obj_names)):
+    for domain, names, at in (("qnpc", npc_names, npc_at), ("qobject", obj_names, obj_at)):
         lines += schema.head(domain)
-        lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(names.items())]
+        lines += [f"\t\t[{k}] = {q(v + '|' + ';'.join(at[k]) if at.get(k) else v)}," for k, v in sorted(names.items())]
         lines += ["\t},", "})"]
     lines.append("")
     if api_ids or api_cleared:
@@ -529,7 +577,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     (folder / "Data.lua").write_text("\n".join(lines), encoding="utf-8")
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
-    for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py", HERE / "achieved_schema.py"):
+    for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py", HERE / "achieved_quest_facts.py",
+                   HERE / "achieved_schema.py"):
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)

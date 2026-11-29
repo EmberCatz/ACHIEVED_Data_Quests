@@ -59,13 +59,23 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     # ACHIEVED_Data_Quests (achieved_build_quests.py)
     "quest": ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
               "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",
-              "objectives:s", "kills:s", "startZones:s", "kind:n"),
+              "objectives:s", "kills:s", "startZones:s", "kind:n",
+              # (2026-11-29, the quest panel and the card maps; achieved_quest_facts.py) what it asks for: items and
+              # objects "id:count,..."; what it gives: choose one / all of "item:count,...", what ATT lists beyond
+              # Classic's ("item,item"), copper (negative: it costs that), full XP, reputation "faction:points,...", the
+              # spell it teaches; Classic's quest type (1 group, 41 PvP, 62 raid, 81 dungeon), the time limit (seconds),
+              # "skill line:value", "faction:standing points needed"; where it starts, ends and is done in Forever
+              # (ForeverDB's base-36 spots; spots = "objective=spot,spot;...")
+              "need:s", "objects:s", "choice:s", "reward:s", "more:s", "money:n", "xp:n", "rep:s", "spell:n", "type:n",
+              "time:n", "skill:s", "minRep:s", "at:s", "to:s", "spots:s"),
     # (2026-11-22) Library Books: the book item that starts the quest, the zones it is found in, how many books a
     # milestone quest needs, its side
     "qbook": ("item:n", "zones:s", "need:n", "side:s"),
     "qchain": ("name:s", "why:s", "quests:s", "start:s"),
-    "qnpc": ("name:s",),
-    "qobject": ("name:s",),
+    # (2026-11-29) spawns: npcpos' format ("map:x:y;...", world coordinates), so the page places givers, turn-ins and
+    # targets without ACHIEVED_Data_Items
+    "qnpc": ("name:s", "spawns:s"),
+    "qobject": ("name:s", "spawns:s"),
 }
 
 # which data addon holds which domains (the test reads their Data.lua)

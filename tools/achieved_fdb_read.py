@@ -37,6 +37,11 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
                   "titles": {name: how}} (Collections.lua, PLAN.md F6; source = "kind~text~1 seen in Forever"),
   "unoffered": [Classic quests players were most likely never offered in Forever] (QuestClassic.lua qcGone, a guess),
   "chains": [{"name", "why", "quests": [ids]}] (SpecialQuests.lua: Forever's special chains; PLAN.md F7),
+  "questSeen": {quest: {"s", "e": a spot, "o": {objective: [spots]}}} (QuestForever.lua qfSeen: where players took it,
+          handed it in and made progress in Forever; the client's own quest points, qfPoi, where nobody was seen). A spot
+          is ForeverDB's base-36 code: uiMap * 1e6 + x * 10 * 1e3 + y * 10 (percent),
+  "questXP": {quest: its full XP, measured by players} (QuestXP.lua qxp.q),
+  "questCounts": {quest: "c:8,i:5,o:3"} (QuestXP.lua qobj: objective kinds and counts in the quest log),
   "camp": {made item: {"prof", "tier", "skill", "kit", "reagents", "fx"}} (Camp.lua: every profession's camp
           features, 2026-11-19),
   "favor": {"currency", "rep": {"A", "H"}, "vendors": {npc: [name, side, profession name or ""]},
@@ -55,6 +60,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
+# Only ForeverDB's own data. Since 0.77.3 it also ships community data in files of their own (QuestQuestie.lua from
+# QuestieDB, LootCommunity.lua CC BY-SA 4.0, QuestAtt.lua, TravelCommunity.lua; its NOTICE sections 8-12): never add
+# those here without the user's call (ACHIEVED docs/PLAN.md section 3: QuestieDB rows must not ship).
 FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
          "QuestXP.lua", "Rares.lua", "Pets.lua", "Collections.lua", "QuestClassic.lua", "SpecialQuests.lua",
          "Camp.lua", "Favor.lua", "Gather.lua")
@@ -154,7 +162,33 @@ def read(folder: pathlib.Path) -> dict:
             "unoffered": sorted(int(k) for k in (ns.qcGone or {}).keys() if num(str(k))),
             "chains": chains(ns), "camp": camp(ns), "favor": favor(ns),
             "questDrops": {int(i): {int(c): float(p) for c, p in v.items()} for i, v in (ns.qdrop or {}).items()
-                           if num(str(i))}}
+                           if num(str(i))},
+            "questSeen": quest_seen(ns),
+            "questXP": {int(q): int(x) for q, x in ((ns.qxp["q"] if ns.qxp is not None else None) or {}).items()
+                        if num(str(q))},
+            "questCounts": {int(q): str(v) for q, v in (ns.qobj or {}).items() if num(str(q))}}
+
+
+SPOT = re.compile(r"[0-9a-z]{4,7}")
+
+
+def quest_seen(ns) -> dict:
+    """{quest: {"s": spot, "e": spot, "o": {n: [spots]}}} from qfSeen, then qfPoi for what nobody was seen doing"""
+    out = {}
+    for table in (ns.qfSeen, ns.qfPoi):
+        for q, rec in (table or {}).items():
+            if not num(str(q)):
+                continue
+            e = out.setdefault(int(q), {})
+            for key in ("s", "e"):
+                codes = SPOT.findall(str(rec[key] or ""))
+                if codes and key not in e:
+                    e[key] = codes[0]
+            for n, codes in (rec["o"] or {}).items():
+                found = SPOT.findall(str(codes))
+                if found and num(str(n)):
+                    e.setdefault("o", {}).setdefault(int(n), found)
+    return {q: e for q, e in out.items() if e}
 
 
 def spots(text: str) -> list:

@@ -29,6 +29,13 @@ AllTheThings' coordinates) and `kind` (1 dungeon, 2 raid, 3 PvP: the client's Ma
 QuestSort Battlegrounds, quest type 41); and `qbook`, Forever's Library Books from AllTheThings: each book quest's book
 item and the zones it is found in, and how many books each milestone quest needs.
 
+Since 2026-11-29 each record also says what the quest asks for (items, objects), what it gives (items, money,
+experience, reputation), what it needs (skill, reputation) and where it starts, ends and is done. Classic's numbers are
+corrected where Forever differs (`tools/achieved_quest_facts.py`): the quest's level, its title (the server's), its
+text and the counts in it, and givers that moved; `indexes.forever.changed` lists the Classic quests Forever changed.
+Experience measured by players (`forever.xp`) and the places (`forever.seen`) are ForeverDB.net's; the rest of the
+experience is Classic's. Givers, turn-ins and targets carry their spawns (`qnpc`, `qobject`).
+
 ## License
 
 GPL-3.0, like its source (see `LICENSE.md`). ACHIEVED itself is MIT and a separate addon; this one only hands its data
@@ -39,8 +46,8 @@ Forever's own quests (1,434 on 2026-11-18: giver, level, zone, prerequisites; th
 licence is `ATT-LICENSE.txt`). They are read from ATT's Forever source files by `tools/achieved_att_read.py` into
 `tools/att_forever.json`; ACHIEVED marks them "Data: AllTheThings (Forever)". ATT's code is not used.
 
-**Data from ForeverDB.net (https://foreverdb.net):** the turn-ins, objective texts and missing givers of 807 of those
-quests come from the data in ForeverDB's addon (players' recordings; GPL-3.0 with an attribution term, see
+**Data from ForeverDB.net (https://foreverdb.net):** the turn-ins, objective texts and missing givers of Forever's
+quests, the corrections to Classic's, the measured experience and the places come from the data in ForeverDB's addon (players' recordings; GPL-3.0 with an attribution term, see
 `FDB-NOTICE.txt` and `FDB-LICENSE.txt`), read by `tools/achieved_fdb_read.py` into `tools/fdb_forever.json`. ACHIEVED
 marks those quests "Data: AllTheThings and ForeverDB.net". ForeverDB's code and its website's API are not used.
 

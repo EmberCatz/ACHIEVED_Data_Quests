@@ -55,7 +55,11 @@ DOMAINS: dict[str, tuple[str, ...]] = {
              "fdbS:s"),
     "lootref": ("drops:s", "quest:s", "refs:s", "refRolls:s"),
     "fishing": ("skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s"),
-    "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s"),
+    "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s",
+                # (2026-11-29, the Journal: achieved_dungeons.py) Classic's encounter ids, the lore, the entrance, who
+                # drops what is the dungeon's own, its quests, floors, where its bosses stand, pictures; closed: not in Forever
+                "classic:s", "lore:s", "entry:s", "holders:s", "names:s", "wings:s", "quests:s", "floors:s", "spots:s",
+                "art:s", "faces:s", "closed:b"),
     # ACHIEVED_Data_Quests (achieved_build_quests.py)
     "quest": ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
               "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",

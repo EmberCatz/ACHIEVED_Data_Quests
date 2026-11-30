@@ -63,9 +63,12 @@ CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
 # Only ForeverDB's own data. Since 0.77.3 it also ships community data in files of their own (QuestQuestie.lua from
 # QuestieDB, LootCommunity.lua CC BY-SA 4.0, QuestAtt.lua, TravelCommunity.lua; its NOTICE sections 8-12): never add
 # those here without the user's call (ACHIEVED docs/PLAN.md section 3: QuestieDB rows must not ship).
-FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua",
+FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", "Items.lua", "Dungeons.lua", "DungeonMaps.lua",
          "QuestXP.lua", "Rares.lua", "Pets.lua", "Collections.lua", "QuestClassic.lua", "SpecialQuests.lua",
          "Camp.lua", "Favor.lua", "Gather.lua")
+# Read by achieved_fdbapi_compare.py only. The watch copies FILES + COMPARED and the notices, nothing else: since 0.78.0
+# QuestCompletist.lua is in the addon, "NOT licensed under GPL-3.0: do not copy this file out of the addon".
+COMPARED = ("SearchNames.lua", "Gear.lua")
 
 SANDBOX = r"""
 NS = {}
@@ -158,6 +161,7 @@ def read(folder: pathlib.Path) -> dict:
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
             "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,
+            "dungeonMaps": read_dungeon_maps(ns),
             "rares": rares(ns), "pets": pets(ns), "creatureLevels": creature_levels(ns), "petFamilies": pet_families(ns), "collections": collections(ns),
             "unoffered": sorted(int(k) for k in (ns.qcGone or {}).keys() if num(str(k))),
             "chains": chains(ns), "camp": camp(ns), "favor": favor(ns),
@@ -325,8 +329,30 @@ def read_dungeons(ns) -> dict:
                 items = seen.setdefault(bosses[int(f[1]) - 1][0], [])
                 if int(f[0]) not in items:
                     items.append(int(f[0]))
-        out[int(key)] = {"name": str(d["n"] or ""), "kind": str(d["kind"] or ""), "size": num(str(d["size"])) or 0,
+        # the entrance: base 36 of uiMap * 1e6 + x * 1e4 + y * 10 (percent; as QuestForever's spots)
+        ent = str(d["ent"] or "")
+        at = int(ent, 36) if re.fullmatch(r"[0-9a-z]+", ent) and len(ent) == 6 else 0
+        out[int(key)] = {"entry": [at // 1000000, at // 1000 % 1000 / 10, at % 1000 / 10] if at else None,
+                         "name": str(d["n"] or ""), "kind": str(d["kind"] or ""), "size": num(str(d["size"])) or 0,
                          "levels": [x for x in lv if x], "bosses": bosses, "seen": seen}
+    return out
+
+
+def read_dungeon_maps(ns) -> dict:
+    """DungeonMaps.lua [map] = {floors = {{n, w, h, s (pixels a yard), x, y (the top left's world x, y), t = "fileID:x:y:w:h:q
+    .." (the client's minimap textures in floor pixels, q = quarter turns)}}}: the floors with textures (2026-11-29,
+    the Journal's map of Forever's own dungeons; Classic's have Blizzard's painted maps)"""
+    out = {}
+    for key, d in (ns.dungeonMaps or {}).items():
+        if not num(str(key)) or not d["floors"]:
+            continue
+        floors = []
+        for f in d["floors"].values():
+            if f["t"] and f["w"] and f["h"]:
+                floors.append({"name": str(f["n"] or ""), "w": f["w"], "h": f["h"], "s": f["s"], "x": f["x"], "y": f["y"],
+                               "tiles": [[int(v) for v in t.split(":")] for t in str(f["t"]).split()]})
+        if floors:
+            out[int(key)] = floors
     return out
 
 

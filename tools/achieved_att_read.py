@@ -18,6 +18,7 @@ maps (every map it sits in, outer first), inst (an instance's Map id), cat (see 
 "vendors": {npc: [items]}, "drops": {npc: [items]}, "rewards": {quest: [items]}, "npcs": {npc: [x, y, map]}, "names": {npc: [name, title]},
 "beasts": {npc: {name, family, levels, zone, teaches: [the spells of the ability ranks it teaches]}} (Beast Training),
 "zones": {uiMap: ATT's zone tree, see zone_tree()} (2026-11-20, Current Zone's Completion view),
+"secrets": {n: ATT's Secrets, see secrets()} (2026-12-03),
 "failed": [files that didn't run]}. Every record in it is ATT's (MIT; the notice ships with anything built from it).
 """
 import json
@@ -491,8 +492,10 @@ function SANDBOX_ZONES(roots, skip)
     return OUT
 end
 """
-# Roots whose content isn't a zone's for good: holidays and world events (only while they run), hidden triggers
-ZONE_SKIP = ("ROOTS.Holidays", "ROOTS.WorldEvents", "ROOTS.HiddenQuestTriggers", "ROOTS.Promotions", "ROOTS.WorldDrops")
+# Roots whose content isn't a zone's for good: holidays and world events (only while they run), hidden triggers.
+# Secrets (2026-12-03) have their own pass (secrets()): their steps had leaked into zones as nameless chests and "Special".
+ZONE_SKIP = ("ROOTS.Holidays", "ROOTS.WorldEvents", "ROOTS.HiddenQuestTriggers", "ROOTS.Promotions", "ROOTS.WorldDrops",
+             "ROOTS.Secrets")
 HORDE_RACES = {"ORC", "UNDEAD", "TAUREN", "TROLL", "SKYBORNE_HORDE", "GOBLIN", "BLOODELF"}
 ALLIANCE_RACES = {"HUMAN", "DWARF", "NIGHTELF", "GNOME", "SKYBORNE_ALLIANCE", "DRAENEI"}
 CLASS_BITS = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 4, "ROGUE": 8, "PRIEST": 16, "SHAMAN": 64, "MAGE": 128,
@@ -673,6 +676,84 @@ def node_names(att: pathlib.Path) -> dict:
     return out
 
 
+# Secrets (2026-12-03, the user's ask: "All The Things lists Secrets"): ATT's ROOTS.Secrets, hand-written chains such
+# as The Dawn Waker, each a header with its steps in order. A step is an object, a creature or an item with ATT's step
+# text, where it is (its coordinates' maps, its `maps`, else where its creature `cr` stands) and the items it gives.
+STEP_NAME = re.compile(r"\b([oni])\((\d+)\s*,?\s*\{?[ \t]*--[ \t]*([^\n<\[]+?)[ \t]*(?:<[^>\n]*>)?[ \t]*(?:\[[AH]\])?[ \t]*$", re.M)
+STEP_SIDE = re.compile(r"^Step\s+\d+\s*\((Alliance|Horde)\)")
+
+
+def secrets(att: pathlib.Path, roots, npcs: dict, zones: dict) -> dict:
+    """{n: {"name", "icon", "desc", "steps": [{"k": o/n/i, "id", "name", "desc", "side", "zones": [uiMap], "items":
+    [item]}]}}, numbered 1.. by name. npcs: walk()'s {npc: [x, y, map]}; zones: zone_tree()'s output (a creature without
+    coordinates: the zones that list it as a holder)."""
+    names: dict = {}
+    for path in sorted((att / ".contrib" / ".db" / "forever" / "secrets").rglob("*.lua")):
+        for m in STEP_NAME.finditer(path.read_text(encoding="utf-8", errors="replace")):
+            names.setdefault((m.group(1), int(m.group(2))), m.group(3).strip())
+    held: dict = {}  # npc -> zones that list it as a holder
+    for ui, z in zones.items():
+        for bucket in ("vendors", "rares", "bosses", "treasures", "other"):
+            for h in z.get(bucket, []):
+                held.setdefault(h["id"], []).append(int(ui))
+
+    def text(v, key="en"):
+        if isinstance(v, str):
+            return v
+        if v is not None and hasattr(v, "values"):
+            t = v[key]
+            return t if isinstance(t, str) else None
+        return None
+
+    def kids(node):
+        out = []
+        g = node["groups"]
+        if g is not None and hasattr(g, "values"):
+            out += [c for c in g.values() if hasattr(c, "values") and c["__f"] is not None]
+        for k, v in node.items():  # root(ROOTS.Secrets, { n(...), ... }): the list lands on the node itself
+            if isinstance(k, int) and hasattr(v, "values") and v["__f"] is not None:
+                out.append(v)
+        return out
+
+    found = []
+    for root in roots.values():
+        if root["__f"] != "root" or magic(root["id"]) != "ROOTS.Secrets":
+            continue
+        for sec in kids(root):
+            head = sec["id"]
+            info = head["groups"] if head is not None and hasattr(head, "values") and head["groups"] is not None else head
+            name = text(info["text"]) if info is not None else None
+            name = name or (text(info["readable"]) if info is not None else None) or magic(head) or "?"
+            rec = {"name": name, "icon": num(info["icon"]) if info is not None else None,
+                   "desc": (text(info["description"]) if info is not None else None) or "", "steps": []}
+            for st in kids(sec):
+                kind = st["__f"]
+                if kind not in ("o", "n", "i") or not num(st["id"]):
+                    continue
+                sid = num(st["id"])
+                desc = text(st["description"]) or ""
+                where = [c[2] for c in coords(st) if c[2]]
+                m = st["maps"]
+                if m is not None and hasattr(m, "values"):
+                    where += [num(x) for x in m.values() if num(x)]
+                for cr in ids(st["cr"]) + ids(st["crs"]) + ([sid] if kind == "n" else []):
+                    if not where and cr in npcs and npcs[cr][2]:
+                        where.append(npcs[cr][2])
+                    if not where:
+                        where += held.get(cr, [])
+                items = [num(c["id"]) for c in kids(st) if c["__f"] == "i" and num(c["id"])]
+                side = {"ALLIANCE_ONLY": "A", "HORDE_ONLY": "H"}.get(magic(st["races"]) or "", "")
+                ms = STEP_SIDE.match(desc)
+                if not side and ms:  # ("Step 4 (Alliance): ..." in ATT's text: no races field on the step)
+                    side = "A" if ms.group(1) == "Alliance" else "H"
+                rec["steps"].append({"k": kind, "id": sid, "name": names.get((kind, sid), ""), "desc": desc,
+                                     "side": side, "zones": sorted(set(where), key=where.index), "items": items})
+            if rec["steps"]:
+                found.append(rec)
+    found.sort(key=lambda r: r["name"])
+    return {i + 1: r for i, r in enumerate(found)}
+
+
 def read(att: pathlib.Path, commit: str) -> tuple[dict, dict, dict]:
     """(the att_forever.json object, the walked data, collect's result) for a checkout; the watcher uses it too"""
     got = collect(att)
@@ -681,6 +762,7 @@ def read(att: pathlib.Path, commit: str) -> tuple[dict, dict, dict]:
     data["beasts"] = beasts(att)
     data["zones"] = zone_tree(got["lua"], got["roots"])
     data["nodeNames"] = node_names(att)
+    data["secrets"] = secrets(att, got["roots"], data["npcs"], data["zones"])
     out = {"commit": commit, "license": "MIT, (c) AllTheThings WoW Addon, https://github.com/ATTWoWAddon/AllTheThings",
            "failed": got["failed"], **{k: {str(i): v for i, v in sorted(d.items())} for k, d in data.items()}}
     return out, data, got

@@ -49,10 +49,18 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "untame": ("family:n", "minLevel:n", "maxLevel:n", "rank:n", "name:s"),
     # AllTheThings' zone tree per uiMap (2026-11-20, Current Zone's Completion view; achieved_build_items.zone_records)
     "zone": ("quests:s", "vendors:s", "rares:s", "bosses:s", "treasures:s", "drops:s", "other:s", "trainers:s",
-             "ach:s", "explore:s", "fp:s", "factions:s", "names:s"),
+             "ach:s", "explore:s", "fp:s", "factions:s", "names:s",
+             # (2026-12-03) quests given elsewhere that send you here (ATT's quest `maps`), tokens as `quests`
+             "visits:s"),
+    # (2026-12-03) ATT's Secrets (hand-written chains): name, icon (file id), ATT's text, the steps in order joined by
+    # "^", each "<o|n|i><id>~<uiMaps ,>~<items ,>~<A|H|>~<name>~<ATT's step text>"
+    "secret": ("name:s", "icon:n", "desc:s", "steps:s"),
     # ACHIEVED_Data_Loot (achieved_build_loot.py)
     "loot": ("drops:s", "quest:s", "refs:s", "refRolls:s", "skin:s", "skinRefs:s", "fdbK:s", "fdbN:s", "fdbQ:s",
              "fdbS:s"),
+    # (2026-12-03) Forever Drop Tables' shared counts (CC BY-SA 4.0, its own file DropTables.lua): looted corpses,
+    # and per item the corpses that held it (achieved_droptables.py)
+    "dtdrops": ("opened:n", "drops:s"),
     "lootref": ("drops:s", "quest:s", "refs:s", "refRolls:s"),
     "fishing": ("skill:n", "drops:s", "quest:s", "refs:s", "refRolls:s"),
     "dungeon": ("name:s", "levelMin:n", "levelMax:n", "players:n", "bosses:s",
@@ -86,8 +94,8 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
                             "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance",
-                            "vendor", "weapon", "event"),
-    "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon"),
+                            "vendor", "weapon", "event", "secret"),
+    "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon", "dtdrops"),
     "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook"),
 }
 

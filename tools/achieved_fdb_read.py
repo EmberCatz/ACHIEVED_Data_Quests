@@ -107,6 +107,18 @@ def real_name(name) -> str:
     return "" if re.fullmatch(r"NPC \d+", name) else name
 
 
+def toc_version(folder: pathlib.Path) -> str | None:
+    """The addon's own version, its TOC's "## Version" (2026-12-04: 0.84.0's Meta.lua still said addon="0.83.1"; the
+    game, the user's addon manager and ACHIEVED's "Check data versions" all go by the TOC)."""
+    toc = folder / "ForeverDB.toc"
+    if not toc.exists():
+        return None
+    for line in toc.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.lower().startswith("## version:"):
+            return line.split(":", 1)[1].strip() or None
+    return None
+
+
 def read(folder: pathlib.Path) -> dict:
     lua = lua51.LuaRuntime(unpack_returned_tuples=True, register_eval=False)
     lua.execute(SANDBOX)
@@ -157,7 +169,7 @@ def read(folder: pathlib.Path) -> dict:
                 elif len(p) >= 3 and p[2] == "f" and num(p[0]):  # seen dropping, no chance measured
                     seen_by.setdefault(npc, set()).add(int(p[0]))
     meta = ns.meta
-    return {"version": str(meta["addon"]), "build": str(meta["build"]), "credit": CREDIT,
+    return {"version": toc_version(folder) or str(meta["addon"]), "build": str(meta["build"]), "credit": CREDIT,
             "quests": quests, "names": names, "vendors": vendors, "loot": loot,
             "seenBy": {n: sorted(v) for n, v in seen_by.items()}, "recipes": recipes(ns), "sold": sold(ns),
             "itemFacts": item_facts(ns), "dungeons": dungeons, "bossLoot": boss_loot,

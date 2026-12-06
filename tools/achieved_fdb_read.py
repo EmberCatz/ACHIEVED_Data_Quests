@@ -60,6 +60,13 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE / "out" / "foreverdb"
 OUT = HERE / "data" / "fdb_forever.json"
 CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
+
+
+def notice_line(fdb: dict) -> str:
+    """ForeverDB's notice line for the top of a Data.lua that holds its data (2026-12-06). Its licence's 7(b) term 1:
+    keep the line starting "-- Data: ForeverDB.net (https://foreverdb.net)" in every file its data is taken into."""
+    return (f"-- Data: ForeverDB.net (https://foreverdb.net), ForeverDB {fdb.get('version', '?')}, build "
+            f"{fdb.get('build', '?')}. Reuse requires this credit: see FDB-NOTICE.txt (GPL-3.0 section 7(b)).")
 # Only ForeverDB's own data. Since 0.77.3 it also ships community data in files of their own (QuestQuestie.lua from
 # QuestieDB, LootCommunity.lua CC BY-SA 4.0, QuestAtt.lua, TravelCommunity.lua; its NOTICE sections 8-12): never add
 # those here without the user's call (ACHIEVED docs/PLAN.md section 3: QuestieDB rows must not ship).

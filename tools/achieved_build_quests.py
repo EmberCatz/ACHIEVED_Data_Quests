@@ -512,7 +512,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         + ("## Title: ACHIEVED data: quests (Classic + Forever)\n"
            "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS "
            "classic-db; Forever's own quests from AllTheThings.\n"
-           "## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors)\n"
+           "## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors"
+           + (", ForeverDB.net players" if fdb_ids else "") + ")\n"
            if att_ids else
            "## Title: ACHIEVED data: quests (Classic)\n"
            "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS classic-db.\n"
@@ -535,7 +536,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     if att_ids:
         lines.append(f"-- Forever's own quests: AllTheThings (MIT, ATT-LICENSE.txt), commit {att_commit}.")
     if fdb_ids:
-        lines.append(f"-- {FDB_CREDIT}: their turn-ins, objectives and givers (GPL-3.0 + attribution, FDB-NOTICE.txt).")
+        from achieved_fdb_read import notice_line
+        lines.append(notice_line(fdb_data))
+        lines.append("-- (from it: Forever's turn-ins, objectives, givers, XP and places)")
     if api_ids or api_cleared:
         lines.append(f"-- {FDB_CREDIT}: givers and turn-ins from its API (build {fdbapi['build']}).")
     lines += [

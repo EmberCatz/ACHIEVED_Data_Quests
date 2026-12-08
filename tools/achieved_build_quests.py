@@ -57,6 +57,26 @@ def rows(data, table):
         yield dict(zip(cols, r))
 
 
+def displays(templates) -> dict:
+    """npc -> its first non-zero ModelId1-4 (classic-db's creature_template; 2026-12-08, the quest givers' portraits)."""
+    out = {}
+    for r in templates:
+        for col in ("ModelId1", "ModelId2", "ModelId3", "ModelId4"):
+            d = num(r.get(col))
+            if d > 0:
+                out[num(r["Entry"])] = d
+                break
+    return out
+
+
+def record(name: str, spawns: str, display=None) -> str:
+    """A qnpc / qobject record: name | spawns | display, trailing empty fields left off."""
+    parts = [name, spawns or "", str(display) if display else ""]
+    while len(parts) > 1 and parts[-1] == "":
+        parts.pop()
+    return "|".join(parts)
+
+
 def num(v) -> int:
     try:
         return int(float(v))
@@ -492,6 +512,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         if obj_classic.get(i):
             obj_names.setdefault(i, obj_classic[i])
     npc_classic = {num(r["Entry"]): text(r["Name"]) for r in rows(data, "creature_template")}
+    npc_display = displays(rows(data, "creature_template"))
     for i in npc_at:
         if npc_classic.get(i):
             npc_names.setdefault(i, npc_classic[i])
@@ -571,7 +592,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += ["\t},", "})"]
     for domain, names, at in (("qnpc", npc_names, npc_at), ("qobject", obj_names, obj_at)):
         lines += schema.head(domain)
-        lines += [f"\t\t[{k}] = {q(v + '|' + ';'.join(at[k]) if at.get(k) else v)}," for k, v in sorted(names.items())]
+        extra = npc_display if domain == "qnpc" else {}
+        lines += [f"\t\t[{k}] = {q(record(v, ';'.join(at.get(k) or []), extra.get(k)))}," for k, v in sorted(names.items())]
         lines += ["\t},", "})"]
     lines.append("")
     if api_ids or api_cleared:

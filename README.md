@@ -34,7 +34,9 @@ experience, reputation), what it needs (skill, reputation) and where it starts, 
 corrected where Forever differs (`tools/achieved_quest_facts.py`): the quest's level, its title (the server's), its
 text and the counts in it, and givers that moved; `indexes.forever.changed` lists the Classic quests Forever changed.
 Experience measured by players (`forever.xp`) and the places (`forever.seen`) are ForeverDB.net's; the rest of the
-experience is Classic's. Givers, turn-ins and targets carry their spawns (`qnpc`, `qobject`).
+experience is Classic's. Givers, turn-ins and targets carry their spawns (`qnpc`, `qobject`); since 2026-12-08 each creature in `qnpc` also
+carries its model (`display`, classic-db's `creature_template.ModelId1`, the first of ModelId1-4 that's set: 2,386 of
+2,793; Forever's own creatures have none) for the quest givers' faces in ACHIEVED's mini list.
 
 ## License
 

@@ -86,7 +86,9 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "qchain": ("name:s", "why:s", "quests:s", "start:s"),
     # (2026-11-29) spawns: npcpos' format ("map:x:y;...", world coordinates), so the page places givers, turn-ins and
     # targets without ACHIEVED_Data_Items
-    "qnpc": ("name:s", "spawns:s"),
+    # (2026-12-08, the mini list's quest givers) display: classic-db's creature_template ModelId1 (the first non-zero
+    # of ModelId1-4), a CreatureDisplayInfo id for SetPortraitTextureFromCreatureDisplayID
+    "qnpc": ("name:s", "spawns:s", "display:n"),
     "qobject": ("name:s", "spawns:s"),
 }
 

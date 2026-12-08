@@ -162,7 +162,16 @@ function SANDBOX_WALK(roots)
             if f == "instanceroot" and num(id) then
                 local c = rawget(t, "coord")
                 if type(c) == "table" and num(rawget(c, 3)) then
-                    doors[#doors + 1] = { id = id, area = num(rawget(t, "zoneTextAreaID")), map = rawget(c, 3) }
+                    -- (2026-12-08) ATT names one area (zoneTextAreaID) or several (zoneTextAreaIDs = { 153, 16611 }:
+                    -- the zone's own and the instance's); the builder takes the one inside an instance
+                    local areas, many = {}, rawget(t, "zoneTextAreaIDs")
+                    if num(rawget(t, "zoneTextAreaID")) then areas[#areas + 1] = num(rawget(t, "zoneTextAreaID")) end
+                    if type(many) == "table" then
+                        for i = 1, #many do
+                            if num(rawget(many, i)) then areas[#areas + 1] = num(rawget(many, i)) end
+                        end
+                    end
+                    doors[#doors + 1] = { id = id, areas = areas, map = rawget(c, 3) }
                 end
             end
             if f == "root" and hdr(id) then ctx = copy(ctx, "root", hdr(id)) end
@@ -268,10 +277,10 @@ def walk(lua, roots) -> dict:
     lua.execute(WALKER)
     q_list, n_list, i_list, d_list = lua.globals().SANDBOX_WALK(roots)
     quests, vendors, drops, rewards, npcs = {}, {}, {}, {}, {}
-    # instance entrances (2026-11-22): {ATT's instance id: {"area": its zone text's area, "maps": [uiMaps]}}
+    # instance entrances (2026-11-22): {ATT's instance id: {"areas": its zone text's areas, "maps": [uiMaps]}}
     entrances = {}
     for d in d_list.values():
-        e = entrances.setdefault(num(d["id"]), {"area": num(d["area"]), "maps": []})
+        e = entrances.setdefault(num(d["id"]), {"areas": [num(a) for a in (d["areas"] or {}).values()], "maps": []})
         if num(d["map"]) and num(d["map"]) not in e["maps"]:
             e["maps"].append(num(d["map"]))
     for r in q_list.values():

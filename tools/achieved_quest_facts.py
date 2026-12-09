@@ -43,6 +43,16 @@ def clean(s) -> str:
     return " ".join(str(s or "").replace("|", "/").replace("$B", " ").replace("$b", " ").split())
 
 
+# a developer's stand-in where a quest's text belongs (ForeverDB 0.90.0, quest 349: "temp text 02 - log")
+PLACEHOLDER_TEXT = re.compile(r"\btemp text\b|<\s*(UNUSED|NYI|TXT|TEST|DEPRECATED|redux)\b", re.I)
+
+
+def objective(d: dict) -> str:
+    """ForeverDB's objective text, cleaned; "" for a placeholder."""
+    text = clean(d.get("objective"))
+    return "" if PLACEHOLDER_TEXT.search(text) else text
+
+
 def pairs(r: dict, id_col: str, n_col: str, count: int) -> str:
     out = []
     for i in range(1, count + 1):
@@ -105,8 +115,16 @@ def recount(field: str, old: str, new: str) -> str:
     return ",".join(out)
 
 
+def words(s: str) -> set:
+    return {w for w in re.findall(r"[a-z']+", s.lower())}
+
+
 def drop_unnamed(field: str, old: str, new: str, names: dict) -> str:
-    """Items Classic's text names and Forever's no longer does aren't asked for any more."""
+    """Items Classic's text names and Forever's no longer does aren't asked for any more: only when Forever's text
+    just left words out. (2026-12-09) A text with words of its own renamed or reworded the thing ("Andron's Ledger" ->
+    "Astor's Ledger", "Cinder of Cynders" -> "Ash of Asharell") while the client's item, and the quest's need, stayed."""
+    if words(new) - words(old):
+        return field
     keep = []
     for part in (field or "").split(","):
         name = names.get(int(part.split(":")[0]), "").lower() if part else ""
@@ -159,7 +177,7 @@ def correct(f: dict, d: dict, title: str | None, att_level, item_names: dict, ow
             if num(f["requiredLevel"]) > level:  # a quest made easier can't need more than its level
                 f["requiredLevel"] = str(level)
         f["level"] = str(level)
-    new, old = clean(d.get("objective")), clean(f["objectives"])
+    new, old = objective(d), clean(f["objectives"])
     # (ForeverDB cuts a long text: one that only begins Classic's says nothing new)
     if new and old and not own and new != old and not old.startswith(new[:-1]):
         f["need"] = drop_unnamed(recount(f["need"], old, new), old, new, item_names)
@@ -232,7 +250,7 @@ def add_seen(quests: dict, fdb: dict | None, titles: dict, silent: set, areas: d
         if not zone:
             continue
         f = unpack("")
-        f.update(name=clean(title), level=num(d.get("level")) or "", zone=zone, objectives=clean(d.get("objective")))
+        f.update(name=clean(title), level=num(d.get("level")) or "", zone=zone, objectives=objective(d))
         for k, cols in (("starts", ("startNpcs", "startObjects", "startItems")), ("ends", ("endNpcs", "endObjects", None))):
             r = d.get(k)
             col = {"n": cols[0], "o": cols[1], "i": cols[2]}.get(r[0]) if r else None

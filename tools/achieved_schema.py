@@ -37,6 +37,12 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "vendor": ("kind:s", "repair:b", "lines:s"),
     # (2026-11-25) weapon masters: the weapon skills each teaches, "skill spell:cost in copper,..." (Current Zone, mini list)
     "weapon": ("skills:s",),
+    # (2026-12-08) warlock Grimoires: the spell each teaches, the demon learning it (imp, voidwalker, succubus, felhunter;
+    # warlock = the warlock's own spell), the spell's name and rank number
+    "grimoire": ("spell:n", "demon:s", "name:s", "rank:n"),
+    # (2026-12-08) what trainers teach besides recipes and weapon skills, by learned spell: trainer kind (class, riding,
+    # profession, pet), the trainer's class id, the skill line and level a row needs, name, rank, the trainers (IdSet body)
+    "trainspell": ("kind:s", "class:n", "skill:n", "level:n", "name:s", "rank:s", "trainers:s"),
     # (2026-11-25) world events and holidays: ACHIEVED's key for the event, the creatures only it spawns, its quests
     "event": ("key:s", "npcs:s", "quests:s"),
     "petfamily": ("name:s", "diet:s", "abilities:s", "spec:s", "mods:s", "ranks:s"),
@@ -96,7 +102,7 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
                             "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance",
-                            "vendor", "weapon", "event", "secret"),
+                            "vendor", "weapon", "event", "secret", "grimoire", "trainspell"),
     "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon", "dtdrops"),
     "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook"),
 }

@@ -401,7 +401,7 @@ def fdb_fill(quests: dict, fdb: dict, classic: set) -> tuple[list, dict, dict]:
         enders = [x for x in fields[13].split(",") if x]
         if len(starters) > 1 and enders and set(enders) < set(starters):
             fields[13] = ",".join(starters)
-        if not fields[15] and f.get("objective"):
+        if not fields[15] and facts.objective(f):
             fields[15] = text(f["objective"])
         if fields != before:
             while fields and fields[-1] == "":

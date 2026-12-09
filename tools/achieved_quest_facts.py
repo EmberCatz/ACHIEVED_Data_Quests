@@ -302,10 +302,12 @@ def spawn_lists(rows, wanted: dict) -> dict:
 
 
 def places(npc_rows, obj_rows, quests: dict, att: dict | None, fdb: dict | None, build: str,
-           item_objects: dict | None = None) -> tuple[dict, dict]:
+           item_objects: dict | None = None, more_npcs=(), more_objs=()) -> tuple[dict, dict]:
     """({npc: spawns}, {object: spawns}) for every giver, turn-in and target. Classic's spawns, else where Forever's
-    players or ATT place the NPC (achieved_build_items.forever_places). item_objects: {item: [objects it lies in]}."""
-    npcs, objs = {}, {}
+    players or ATT place the NPC (achieved_build_items.forever_places). item_objects: {item: [objects it lies in]}.
+    more_npcs / more_objs: creatures and objects the quests' items name (qitem: summoned, used on, used at)."""
+    npcs = {i: MAX_TARGET_SPAWNS for i in more_npcs}
+    objs = {i: MAX_TARGET_SPAWNS for i in more_objs}
     for rec in quests.values():
         f = unpack(rec)
         for col in ("startNpcs", "endNpcs"):

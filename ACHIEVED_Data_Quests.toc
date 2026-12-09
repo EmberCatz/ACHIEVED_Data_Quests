@@ -5,7 +5,7 @@
 ## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors, ForeverDB.net players)
 ## LoadOnDemand: 1
 ## Dependencies: ACHIEVED
-## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook
+## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook, qitem
 ## X-License: GPL-3.0
 ## X-Source: https://github.com/cmangos/classic-db @ c33f90b8eeb3f8bacb53d5cbfee45075c80b416c
 ## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ 7c1aa950e239d956a62944b1ef9f44b5f61c8b2f (MIT, see ATT-LICENSE.txt)

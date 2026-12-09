@@ -35,10 +35,12 @@ sys.path.insert(0, str(HERE))
 import achieved_build_loot as loot  # noqa: E402
 import achieved_schema as schema  # noqa: E402  (every domain's field list)
 import achieved_quest_facts as facts  # noqa: E402  (what a quest asks for, gives, where; Forever's corrections)
+import achieved_quest_mech as mech_of  # noqa: E402  (how a quest's items come about: qitem)
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template", "creature",
-          "gameobject", "gameobject_loot_template")
+          "gameobject", "gameobject_loot_template",
+          "spell_template", "dbscripts_on_event", "item_required_target")  # (the last three: achieved_quest_mech.py)
 FIELDS = schema.fields("quest")  # achieved_schema.py
 
 
@@ -268,8 +270,11 @@ def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict,
         pre = q.get("pre") or []
         if q.get("preNum") and q["preNum"] < len(pre):
             pre = []
+        # (2026-12-09) a quest no one gives that an item starts (ATT's qs / provider): startItems, so the panel shows the
+        # item, who drops it and how that creature comes about (qitem)
+        start_item = str(q["item"]) if q.get("item") and not givers else ""
         fields = [text(title), str(q.get("level") or ""), "", str(zone), str(ATT_RACES.get(q.get("races"), "")), "", "", "",
-                  "", ids(pre), ids(givers)]
+                  "", ids(pre), ids(givers), "", start_item]
         while fields and fields[-1] == "":
             fields.pop()
         out[qid] = "|".join(fields)
@@ -520,7 +525,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         z, k = starts.get(qid), kinds.get(qid)
         # (2026-11-29) one giver and players were seen taking it: that zone (the rectangles put Elwynn's south in Duskwood)
         f = facts.unpack(quests[qid])
-        if f["at"] and f["startNpcs"].count(",") == 0 and not f["startObjects"] and not f["startItems"]:
+        # (2026-12-09) also a quest only an item starts: where players took it is where they had the item
+        if (f["at"] and f["startNpcs"].count(",") == 0 and not f["startObjects"]
+                and (not f["startItems"] or not f["startNpcs"])):
             z = {facts.code_spot(f["at"])[0]}
         if z or k:
             quests[qid] = with_fields(quests[qid], startZones=ids(z or []), kind=str(k or ""))
@@ -528,18 +535,32 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     # the places of givers, turn-ins and targets (qnpc / qobject spawns), the objects quest items lie in
     need = {i for rec in quests.values() for i in facts.ids_of(facts.unpack(rec)["need"])}
     in_objects = facts.item_objects(rows(data, "gameobject_template"), rows(data, "gameobject_loot_template"), need)
+    # (2026-12-09) how the quests' items come about: made from, summons, used at, used on (qitem)
+    mech = mech_of.classic(lambda t: rows(data, t), quests)
+    att_mech = mech_of.add_att(mech, att_json)
+    mech_of.limit_at(mech, rows(data, "gameobject"),
+                     {num(r["entry"]): text(r["name"]) for r in rows(data, "gameobject_template")})
+    mech_npcs, mech_objs = mech_of.people(mech)
+    print(f"Item mechanics: {len(mech):,} items ({att_mech} from AllTheThings), {len(mech_npcs)} creatures, {len(mech_objs)} objects")
     npc_at, obj_at = facts.places(rows(data, "creature"), rows(data, "gameobject"), quests, att_json, fdb_json, build_id,
-                                  in_objects)
+                                  in_objects, mech_npcs, mech_objs)
     obj_classic = {num(r["entry"]): text(r["name"]) for r in rows(data, "gameobject_template")}
-    for i in obj_at:
+    for i in obj_at:  # (a spell focus an item is used at: its name without "Spell Focus")
         if obj_classic.get(i):
-            obj_names.setdefault(i, obj_classic[i])
+            obj_names.setdefault(i, mech_of.focus_name(obj_classic[i]) if i in mech_objs else obj_classic[i])
     npc_classic = {num(r["Entry"]): text(r["Name"]) for r in rows(data, "creature_template")}
     npc_display = displays(rows(data, "creature_template"))
     npc_side = turnin_sides(fdb_json)
     for i in npc_at:
         if npc_classic.get(i):
             npc_names.setdefault(i, npc_classic[i])
+    for i in mech_npcs:  # (summoned or used on: Classic's name, else ATT's)
+        n = npc_classic.get(i) or text(((att_json or {}).get("names") or {}).get(str(i), [""])[0])
+        if n:
+            npc_names.setdefault(i, n)
+    for i in mech_objs:  # (one without spawns)
+        if obj_classic.get(i):
+            obj_names.setdefault(i, mech_of.focus_name(obj_classic[i]))
     # a poster Forever moved has a new object id: it carries the name of the one it replaces
     for rec in quests.values():
         f = facts.unpack(rec)
@@ -565,7 +586,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook\n"
+        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook, qitem\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
@@ -614,6 +635,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += schema.head("qbook")
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(books.items())]
     lines += ["\t},", "})"]
+    lines += schema.head("qitem")
+    lines += [f"\t\t[{k}] = {q(mech_of.record(v))}," for k, v in sorted(mech.items())]
+    lines += ["\t},", "})"]
     for domain, names, at in (("qnpc", npc_names, npc_at), ("qobject", obj_names, obj_at)):
         lines += schema.head(domain)
         extra = npc_display if domain == "qnpc" else {}
@@ -629,7 +653,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
     for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py", HERE / "achieved_quest_facts.py",
-                   HERE / "achieved_schema.py"):
+                   HERE / "achieved_quest_mech.py", HERE / "achieved_schema.py"):
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)

@@ -231,7 +231,8 @@ def encode(t: dict) -> list:
 
 
 def lua_string(s: str) -> str:
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # (newlines escaped since 2026-12-09: the hand-written howto notes have them; no other record does)
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "") + '"'
 
 
 FDB_DUNGEON_COUNTS = {"instances": 0, "bosses": 0, "matched": 0, "bossLoot": 0, "seen": 0}

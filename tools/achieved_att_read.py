@@ -19,6 +19,7 @@ maps (every map it sits in, outer first), inst (an instance's Map id), cat (see 
 "beasts": {npc: {name, family, levels, zone, teaches: [the spells of the ability ranks it teaches]}} (Beast Training),
 "zones": {uiMap: ATT's zone tree, see zone_tree()} (2026-11-20, Current Zone's Completion view),
 "secrets": {n: ATT's Secrets, see secrets()} (2026-12-03),
+"ways": {item: [codes]}: how an item without a vendor, quest or creature is had, see way_of() (2026-12-09),
 "failed": [files that didn't run]}. Every record in it is ATT's (MIT; the notice ships with anything built from it).
 """
 import json
@@ -202,8 +203,12 @@ function SANDBOX_WALK(roots)
             elseif f == "o" and num(id) then
                 ctx = copy(ctx, "obj", id) ctx.npc = nil ctx.quest = nil
             elseif f == "i" and num(id) then
-                items[#items + 1] = { item = id, npc = ctx.npc, quest = ctx.quest, obj = ctx.obj, header = ctx.header, map = ctx.map }
+                -- (2026-12-09, quest mechanics) node: its cost; parent: the item it is listed under
+                items[#items + 1] = { item = id, npc = ctx.npc, quest = ctx.quest, obj = ctx.obj, header = ctx.header, map = ctx.map,
+                    root = ctx.root, event = ctx.event, inst = ctx.inst, named = ctx.named, node = t, parent = ctx.item }
+                ctx = copy(ctx, "item", id)
             end
+            if f ~= "i" and (f == "q" or f == "n" or f == "o") then ctx = copy(ctx, "item", nil) end
         end
         for k, v in pairs(t) do
             if type(v) == "table" and k ~= "__args" then visit(v, ctx) end
@@ -321,19 +326,73 @@ def walk(lua, roots) -> dict:
                 rec["item"] = num(p[1])
         if num(node["qs"]) and not rec.get("item"):
             rec["item"] = num(node["qs"])
+    summons, parts = {}, {}
     for r in n_list.values():
         node = r["node"]
         for c in coords(node)[:1]:
             npcs.setdefault(num(node["id"]), c)
+        # (2026-12-09, quest mechanics) a creature that costs items outside a vendor: the items that summon it
+        got = item_cost(node)
+        if got and r["header"] != "VENDORS" and num(node["id"]):
+            summons.setdefault(num(node["id"]), set()).update(i for i, _ in got)
+    ways = {}
     for r in i_list.values():
         item = num(r["item"])
+        # (2026-12-09) an item that costs only items, outside a vendor: what it is made from or traded for
+        got = item_cost(r["node"])
+        if got and r["header"] != "VENDORS" and not num(r["npc"]) and item:
+            have = parts.setdefault(item, {})
+            for part, n in got:
+                have[part] = max(have.get(part, 0), n)
         if num(r["quest"]):
             rewards.setdefault(num(r["quest"]), set()).add(item)
         elif num(r["npc"]):
             (vendors if r["header"] == "VENDORS" else drops).setdefault(num(r["npc"]), set()).add(item)
+        elif not num(r["obj"]):
+            way = way_of(r)
+            if way:
+                ways.setdefault(item, set()).add(way)
     return {"entrances": entrances, "quests": quests, "vendors": {k: sorted(v) for k, v in vendors.items()},
             "drops": {k: sorted(v) for k, v in drops.items()}, "rewards": {k: sorted(v) for k, v in rewards.items()},
-            "npcs": npcs}
+            "npcs": npcs, "ways": {k: sorted(v) for k, v in ways.items()},
+            "summons": {k: sorted(v) for k, v in summons.items()},
+            "parts": {k: sorted([p, n] for p, n in v.items()) for k, v in parts.items()}}
+
+
+def item_cost(node) -> list:
+    """(2026-12-09) [(item, count)] of a node's cost when every entry is an item ({ "i", id, n }); [] when it has none
+    or also asks currency or gold (a purchase, not a combine or a summon)."""
+    cost = node["cost"] if node is not None else None
+    if cost is None or not hasattr(cost, "values"):
+        return []
+    out = []
+    for c in cost.values():
+        v = list(c.values()) if hasattr(c, "values") else []
+        if len(v) < 2 or v[0] != "i" or not num(v[1]):
+            return []
+        out.append((num(v[1]), num(v[2]) if len(v) > 2 and num(v[2]) else 1))
+    return out
+
+
+def way_of(r) -> str | None:
+    """(2026-12-09) How an item ATT lists without a vendor, quest, creature or object is had, as a short code from a
+    closed set (the addon words each code itself; no ATT text is kept): "bm" (the Black Market Auction House),
+    "promo:<ATT's header>" (a promotion: HEROIC_EDITION, EPIC_EDITION ...), "mail:<EVENT>" (a holiday's mail),
+    "event:<EVENT>" (a holiday's other rewards), "reward:<instance Map id>" (an instance's rewards), else None."""
+    root = r["root"] if isinstance(r["root"], str) else ""
+    header = r["header"] if isinstance(r["header"], str) else ""
+    event = r["event"].removeprefix("EVENTS.") if isinstance(r["event"], str) else ""
+    if r["named"] == "Black Market Auction House":
+        return "bm"
+    if root == "ROOTS.Promotions":
+        return "promo:" + (header or "?")
+    if event and header == "MAILBOX":
+        return "mail:" + event
+    if event and root == "ROOTS.Holidays":
+        return "event:" + event
+    if header == "REWARDS" and num(r["inst"]):
+        return f"reward:{num(r['inst'])}"
+    return None
 
 
 # NPC names live in ATT's comments: n(4258, {	-- Bengus Deepforge <Artisan Blacksmith>, qg = 14724,	-- Bubulo Acerbus

@@ -43,6 +43,14 @@ its `side` ("H" / "A"; 8 creatures). Also since 2026-12-09 Forever's "Camping 10
 their profession's skill line in `skill` (neither source gives one; derived from the title), so ACHIEVED's Character
 mode counts only the professions you learned.
 
+Since 2026-12-09 `qitem` says how a quest's item comes about: what it is made from, the creatures it summons, the
+objects it is used at and the creatures it is used on. Classic's facts come from classic-db's item spells
+(`spell_template`: create item with its reagents, summons, events whose script (`dbscripts_on_event`) summons a
+creature, the spell focus it needs) and `item_required_target`; Forever's from AllTheThings (a creature that costs
+items outside a vendor is summoned with them; an item that costs only items is made from them; read by
+`tools/achieved_att_read.py` into `tools/att_forever.json`'s `summons` and `parts`), built by
+`tools/achieved_quest_mech.py`. A Forever quest that no one gives and an item starts lists that item (ATT's `qs`).
+
 ## License
 
 GPL-3.0, like its source (see `LICENSE.md`). ACHIEVED itself is MIT and a separate addon; this one only hands its data

@@ -10,5 +10,6 @@
 ## X-Source: https://github.com/cmangos/classic-db @ c33f90b8eeb3f8bacb53d5cbfee45075c80b416c
 ## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ 7c1aa950e239d956a62944b1ef9f44b5f61c8b2f (MIT, see ATT-LICENSE.txt)
 ## X-Credits: Data from ForeverDB.net (https://foreverdb.net): turn-ins, objectives, givers, XP, changes and places of Forever's quests (ForeverDB 0.90.0 (1.60.1.71309); GPL-3.0 with an attribution term, see FDB-NOTICE.txt and FDB-LICENSE.txt)
+## X-Credits-Wiki: Data from warcraft.wiki.gg contributors (https://warcraft.wiki.gg): givers, turn-ins, levels, objectives and places of Forever's quests where the other sources had none (CC BY-SA 4.0, see WIKI-NOTICE.txt)
 
 Data.lua

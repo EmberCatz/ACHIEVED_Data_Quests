@@ -1,0 +1,13 @@
+Data from warcraft.wiki.gg
+
+Some facts in this data addon (ids, levels, places, who gives and takes back a quest, what a creature drops or sells,
+which item starts a quest) come from the Forever pages of warcraft.wiki.gg, written by its contributors:
+https://warcraft.wiki.gg (Category:Forever). No text of the wiki is included.
+
+Their text is licensed under the Creative Commons Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes: the pages' infoboxes, lists and links were read into plain facts by tools/achieved_wiki_parse.py and merged
+with the other sources by tools/achieved_wiki_apply.py, where those sources had no value. Creative Commons named the
+GNU GPL version 3 a BY-SA-compatible licence (2015-10-08); this adaptation is licensed under GPL-3.0 like the rest of
+this data addon (LICENSE.md).

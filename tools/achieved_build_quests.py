@@ -36,6 +36,7 @@ import achieved_build_loot as loot  # noqa: E402
 import achieved_schema as schema  # noqa: E402  (every domain's field list)
 import achieved_quest_facts as facts  # noqa: E402  (what a quest asks for, gives, where; Forever's corrections)
 import achieved_quest_mech as mech_of  # noqa: E402  (how a quest's items come about: qitem)
+import achieved_wiki_apply as wiki_of  # noqa: E402  (warcraft.wiki.gg's facts, CC BY-SA 4.0: the last source)
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template", "creature",
@@ -441,12 +442,14 @@ def fdb_fill(quests: dict, fdb: dict, classic: set) -> tuple[list, dict, dict]:
 
 def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", forever: pathlib.Path | None = None,
           att: pathlib.Path | None = None, build_id: str = "1.60.1.70959", fdb: pathlib.Path | None = None,
-          fdbapi: dict | None = None) -> dict:
+          fdbapi: dict | None = None, wiki: pathlib.Path | None = None) -> dict:
     """forever: data/forever_quests.json (the server's answers); its "silent" ids ship as forever.silent.
     att: data/att_forever.json (the command line passes it): Forever's own quests from AllTheThings, as forever.att.
     fdb: data/fdb_forever.json (the command line passes it): ForeverDB's turn-ins, objectives, givers, as forever.fdb.
     fdbapi: achieved_fdbapi_merge.load()'s answers (--fdbapi; local builds only): givers and turn-ins where ours are
-    empty (they join forever.fdb), silent ids ForeverDB's players saw leave forever.silent."""
+    empty (they join forever.fdb), silent ids ForeverDB's players saw leave forever.silent.
+    wiki: data/wiki_forever.json (achieved_wiki_read.py; 2026-12-09): fills what every other source left empty, as
+    forever.wiki (achieved_wiki_apply)."""
     data = read_dump(dump)
     quests = quest_records(data)
     silent, titles = [], {}
@@ -506,6 +509,14 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         for i in facts.ids_of(f["startNpcs"]) + facts.ids_of(f["endNpcs"]):
             if i not in npc_names and ((fdb_json or {}).get("names") or {}).get(str(i)):
                 npc_names[i] = text(fdb_json["names"][str(i)])
+    # (2026-12-09) warcraft.wiki.gg, after every other source: only what they left empty
+    wiki_json = wiki_of.load(wiki) if wiki else None
+    npc_classic = {num(r["Entry"]): text(r["Name"]) for r in rows(data, "creature_template")}
+    wiki_ids, wiki_npcs = wiki_of.quests(quests, wiki_json, {**npc_classic, **npc_names}, item_names)
+    for npc, n in wiki_npcs.items():
+        npc_names.setdefault(npc, text(n))
+    if wiki_json:
+        print(f"warcraft.wiki.gg: {len(wiki_ids)} quests filled in, {len(wiki_npcs)} people brought in")
     api_ids, api_cleared = [], 0
     if fdbapi and fdbapi.get("quests"):  # (2026-11-28) ForeverDB's API, after the addon data: fills what is still empty
         import achieved_fdbapi_merge as fm
@@ -543,12 +554,11 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     mech_npcs, mech_objs = mech_of.people(mech)
     print(f"Item mechanics: {len(mech):,} items ({att_mech} from AllTheThings), {len(mech_npcs)} creatures, {len(mech_objs)} objects")
     npc_at, obj_at = facts.places(rows(data, "creature"), rows(data, "gameobject"), quests, att_json, fdb_json, build_id,
-                                  in_objects, mech_npcs, mech_objs)
+                                  in_objects, mech_npcs, mech_objs, wiki_json)
     obj_classic = {num(r["entry"]): text(r["name"]) for r in rows(data, "gameobject_template")}
     for i in obj_at:  # (a spell focus an item is used at: its name without "Spell Focus")
         if obj_classic.get(i):
             obj_names.setdefault(i, mech_of.focus_name(obj_classic[i]) if i in mech_objs else obj_classic[i])
-    npc_classic = {num(r["Entry"]): text(r["Name"]) for r in rows(data, "creature_template")}
     npc_display = displays(rows(data, "creature_template"))
     npc_side = turnin_sides(fdb_json)
     for i in npc_at:
@@ -593,6 +603,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            if att_ids else "")
         + (f"## X-Credits: {FDB_CREDIT}: turn-ins, objectives, givers, XP, changes and places of Forever's quests (ForeverDB {fdb_version}; "
            "GPL-3.0 with an attribution term, see FDB-NOTICE.txt and FDB-LICENSE.txt)\n" if fdb_ids else "")
+        + (f"## X-Credits-Wiki: Data from {wiki_of.CREDIT}: givers, turn-ins, levels, objectives and places of Forever's "
+           "quests where the other sources had none (CC BY-SA 4.0, see WIKI-NOTICE.txt)\n"
+           if wiki_ids else "")
         + (f"## X-Credits-API: {FDB_CREDIT}: givers and turn-ins, which quests players saw in Forever (ForeverDB API, "
            f"build {fdbapi['build']}; GPL-3.0 with an attribution term)\n" if api_ids or api_cleared else "")
         + "\nData.lua\n", encoding="utf-8")
@@ -607,12 +620,14 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         lines.append("-- (from it: Forever's turn-ins, objectives, givers, XP and places)")
     if api_ids or api_cleared:
         lines.append(f"-- {FDB_CREDIT}: givers and turn-ins from its API (build {fdbapi['build']}).")
+    if wiki_ids:
+        lines.append(f"-- Data from {wiki_of.CREDIT}, CC BY-SA 4.0 (WIKI-NOTICE.txt): what the other sources left empty.")
     lines += [
              *schema.head("quest")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
     credited = sorted(set(fdb_ids) | set(api_ids))
-    if silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"]:
+    if silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids:
         from achieved_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
@@ -621,6 +636,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\tatt = {q(pack_ids(att_ids))},")
         if credited:  # the quests ForeverDB's data (addon or API) filled in: the drawer credits it
             lines.append(f"\t\tfdb = {q(pack_ids(credited))},")
+        if wiki_ids:  # (2026-12-09) the quests warcraft.wiki.gg filled in: the drawer credits it
+            lines.append(f"\t\twiki = {q(pack_ids(wiki_ids))},")
         if unoffered:
             lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
         # (2026-11-29) Classic quests Forever changed; quests with players' XP; quests with spots players saw in Forever
@@ -667,10 +684,13 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         shutil.copy2(fdb, tools / fdb.name)
         shutil.copy2(HERE / "achieved_fdb_read.py", tools / "achieved_fdb_read.py")
         copy_fdb_notices(folder)
+    if wiki_ids:  # CC BY-SA 4.0: the notice and the scripts travel with the data
+        wiki_of.notice(folder)
+        shutil.copy2(wiki, folder / "tools" / wiki.name)
     if api_ids or api_cleared:
         shutil.copy2(HERE / "achieved_fdbapi_merge.py", tools / "achieved_fdbapi_merge.py")
     return {"folder": folder, "fdbapi": {"filled": len(api_ids), "seen": api_cleared} if fdbapi else None,
-            "quests": len(quests), "silent": len(silent), "att": len(att_ids), "fdb": len(fdb_ids), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
+            "quests": len(quests), "silent": len(silent), "att": len(att_ids), "fdb": len(fdb_ids), "wiki": len(wiki_ids), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
 
 
 def main() -> None:
@@ -695,7 +715,8 @@ def main() -> None:
         import achieved_fdbapi_merge as fm
         out = fm.guard_out(pathlib.Path(args[1]) if len(args) > 1 else fm.OUT_ROOT)
     print(build(pathlib.Path(args[0]), out, commit, forever, ATT_FILE if forever and ATT_FILE.exists() else None,
-                fdb=FDB_FILE if forever and FDB_FILE.exists() else None, fdbapi=fdbapi))
+                fdb=FDB_FILE if forever and FDB_FILE.exists() else None, fdbapi=fdbapi,
+                wiki=wiki_of.FILE if forever and wiki_of.FILE.exists() else None))
 
 
 if __name__ == "__main__":

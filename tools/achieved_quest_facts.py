@@ -302,10 +302,11 @@ def spawn_lists(rows, wanted: dict) -> dict:
 
 
 def places(npc_rows, obj_rows, quests: dict, att: dict | None, fdb: dict | None, build: str,
-           item_objects: dict | None = None, more_npcs=(), more_objs=()) -> tuple[dict, dict]:
+           item_objects: dict | None = None, more_npcs=(), more_objs=(), wiki: dict | None = None) -> tuple[dict, dict]:
     """({npc: spawns}, {object: spawns}) for every giver, turn-in and target. Classic's spawns, else where Forever's
     players or ATT place the NPC (achieved_build_items.forever_places). item_objects: {item: [objects it lies in]}.
-    more_npcs / more_objs: creatures and objects the quests' items name (qitem: summoned, used on, used at)."""
+    more_npcs / more_objs: creatures and objects the quests' items name (qitem: summoned, used on, used at).
+    wiki: warcraft.wiki.gg's places, after ForeverDB's and ATT's (2026-12-09)."""
     npcs = {i: MAX_TARGET_SPAWNS for i in more_npcs}
     objs = {i: MAX_TARGET_SPAWNS for i in more_objs}
     for rec in quests.values():
@@ -324,10 +325,10 @@ def places(npc_rows, obj_rows, quests: dict, att: dict | None, fdb: dict | None,
             for o in (item_objects or {}).get(item, [])[:3]:
                 objs[o] = MAX_TARGET_SPAWNS
     npc_at, obj_at = spawn_lists(npc_rows, npcs), spawn_lists(obj_rows, objs)
-    if att or fdb:
+    if att or fdb or wiki:
         import achieved_build_items as items
         try:
-            more = items.forever_places(att, fdb, build)
+            more = items.forever_places(att, fdb, build, wiki)
         except Exception as e:  # offline, the client's tables not cached
             print(f"No Forever places ({e})", file=sys.stderr)
             more = {}

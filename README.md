@@ -51,6 +51,8 @@ items outside a vendor is summoned with them; an item that costs only items is m
 `tools/achieved_att_read.py` into `tools/att_forever.json`'s `summons` and `parts`), built by
 `tools/achieved_quest_mech.py`. A Forever quest that no one gives and an item starts lists that item (ATT's `qs`).
 
+**Data from warcraft.wiki.gg contributors (https://warcraft.wiki.gg)**, since 2026-12-09: the givers, turn-ins, start items, levels, XP, items to collect, kill targets and rewards of Forever quests whose other sources left them empty (152 quests on 2026-12-09, listed in `indexes.forever.wiki`), and the places of 47 more people in `qnpc`. Read from the wiki's Forever pages (infoboxes, lists and links; no text) by `tools/achieved_wiki_read.py` and `tools/achieved_wiki_parse.py` into `tools/wiki_forever.json`, merged by `tools/achieved_wiki_apply.py` only where the other sources have nothing. The wiki's content is CC BY-SA 4.0; see `WIKI-NOTICE.txt`.
+
 ## License
 
 GPL-3.0, like its source (see `LICENSE.md`). ACHIEVED itself is MIT and a separate addon; this one only hands its data

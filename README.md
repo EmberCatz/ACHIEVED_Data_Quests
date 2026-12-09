@@ -39,7 +39,9 @@ carries its model (`display`, classic-db's `creature_template.ModelId1`, the fir
 2,793; Forever's own creatures have none) for the quest givers' faces in ACHIEVED's mini list. Since 2026-12-09 a
 quest that ForeverDB's players have handed in at a Horde NPC and at an Alliance NPC (ForeverDB keeps only the latest
 one; every ForeverDB version since 0.65.0 is read for this) lists both turn-ins, and `qnpc` gives each of those NPCs
-its `side` ("H" / "A"; 8 creatures).
+its `side` ("H" / "A"; 8 creatures). Also since 2026-12-09 Forever's "Camping 101: <profession>" quests (87) carry
+their profession's skill line in `skill` (neither source gives one; derived from the title), so ACHIEVED's Character
+mode counts only the professions you learned.
 
 ## License
 

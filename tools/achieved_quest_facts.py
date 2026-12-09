@@ -90,6 +90,24 @@ def classic_facts(r: dict) -> dict:
     }
 
 
+# (2026-12-09, a player: "the camping quests for all the professions are listed when I obviously can't complete them
+# all") Forever's "Camping 101: <profession>" quests teach one profession's camping item ("once you have shown proficiency
+# in your skill", ForeverDB's objective text). Neither ATT nor ForeverDB gives them a required skill, so the build tags
+# each with its profession's skill line: Character mode then counts only the professions you learned. Whether the server
+# itself asks for the skill is UNVERIFIED; the tag is about counting, not about who may take it.
+PROFESSION_LINES = {"Alchemy": 171, "Blacksmithing": 164, "Cooking": 185, "Enchanting": 333, "Engineering": 202,
+                    "First Aid": 129, "Fishing": 356, "Herbalism": 182, "Leatherworking": 165, "Mining": 186,
+                    "Skinning": 393, "Tailoring": 197}
+CAMPING = re.compile(r"^Camping 101: (.+)$")
+
+
+def camping_skill(name: str) -> str:
+    """"skill line:1" for a Camping 101 quest of a profession, else ""."""
+    m = CAMPING.match(name or "")
+    line = m and PROFESSION_LINES.get(m.group(1).strip())
+    return f"{line}:1" if line else ""
+
+
 def ids_of(field: str) -> list:
     return [int(x.split(":")[0]) for x in str(field or "").split(",") if x]
 
@@ -221,6 +239,8 @@ def apply(quests: dict, rows: dict, fdb: dict | None, att: dict | None, titles: 
             seen_ids.append(qid)
         if pack(f) != before:
             touched.append(qid)
+        if not f["skill"]:
+            f["skill"] = camping_skill(f["name"])
         listed = [int(i) for i in rewards.get(key) or []]
         if listed:
             known = set(ids_of(f["choice"]) + ids_of(f["reward"]))

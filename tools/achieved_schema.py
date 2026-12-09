@@ -94,7 +94,9 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     # targets without ACHIEVED_Data_Items
     # (2026-12-08, the mini list's quest givers) display: classic-db's creature_template ModelId1 (the first non-zero
     # of ModelId1-4), a CreatureDisplayInfo id for SetPortraitTextureFromCreatureDisplayID
-    "qnpc": ("name:s", "spawns:s", "display:n"),
+    # (2026-12-09) side: "H" / "A" for a turn-in ForeverDB's players saw one side use (achieved_fdb_read.turnins: a
+    # quest handed in at a Horde and an Alliance NPC keeps both), so the panel marks each and the map picks yours
+    "qnpc": ("name:s", "spawns:s", "display:n", "side:s"),
     "qobject": ("name:s", "spawns:s"),
 }
 

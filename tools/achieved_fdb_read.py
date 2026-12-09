@@ -42,6 +42,9 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
           is ForeverDB's base-36 code: uiMap * 1e6 + x * 10 * 1e3 + y * 10 (percent),
   "questXP": {quest: its full XP, measured by players} (QuestXP.lua qxp.q),
   "questCounts": {quest: "c:8,i:5,o:3"} (QuestXP.lua qobj: objective kinds and counts in the quest log),
+  "turnins": {quest: {"h": [npc], "a": [npc], "seen": {npc: [first, last version]}}} (QuestForever.lua of every version
+          kept in out/foreverdb/ up to this one: quests whose one recorded turn-in was seen at a Horde and at an
+          Alliance NPC; the quest build keeps both, 2026-12-09),
   "camp": {made item: {"prof", "tier", "skill", "kit", "reagents", "fx"}} (Camp.lua: every profession's camp
           features, 2026-11-19),
   "favor": {"currency", "rep": {"A", "H"}, "vendors": {npc: [name, side, profession name or ""]},
@@ -189,7 +192,40 @@ def read(folder: pathlib.Path) -> dict:
             "questSeen": quest_seen(ns),
             "questXP": {int(q): int(x) for q, x in ((ns.qxp["q"] if ns.qxp is not None else None) or {}).items()
                         if num(str(q))},
-            "questCounts": {int(q): str(v) for q, v in (ns.qobj or {}).items() if num(str(q))}}
+            "questCounts": {int(q): str(v) for q, v in (ns.qobj or {}).items() if num(str(q))},
+            "turnins": turnins(folder)}
+
+
+QF_LINE = re.compile(r'^\[(\d+)\]="((?:[^"\\]|\\.)*)"', re.M)
+
+
+def vkey(name: str) -> tuple:
+    return tuple(int(x) if x.isdigit() else 0 for x in name.split("."))
+
+
+def turnins(folder: pathlib.Path) -> dict:
+    """(2026-12-09) ForeverDB keeps one turn-in per quest, the one its players last saw, with their side (h / a): a quest
+    handed in at a Horde and an Alliance NPC flips between versions (95534 Strahnbrad Mystery: 2378 Southshore in
+    0.65.0-0.76.1, 2402 Tarren Mill in 0.77.3, 2378 again until 0.89.0, 2402 in 0.89.0, 2378 in 0.90.0), and a build
+    from one version shows one side the other's NPC. Every version kept beside this one (ROOT, up to this one) is read:
+    {quest: {"h": [npc], "a": [npc], "seen": {npc: [first version, last version]}}}, only quests seen on both sides."""
+    root, top = folder.parent, vkey(folder.name)
+    sides, seen = {}, {}
+    for v in sorted((p for p in root.iterdir() if (p / "Data" / "QuestForever.lua").exists() and vkey(p.name) <= top),
+                    key=lambda p: vkey(p.name)):
+        done = set()
+        for m in QF_LINE.finditer((v / "Data" / "QuestForever.lua").read_text(encoding="utf-8")):
+            q, f = int(m.group(1)), m.group(2).split("|")
+            if q in done or len(f) < 11:  # (the quest table comes first; later tables use the same keys)
+                continue
+            done.add(q)
+            end, side = f[5], f[10]
+            if side in ("h", "a") and re.fullmatch(r"n\d+", end):
+                npc = int(end[1:])
+                sides.setdefault(q, {"h": set(), "a": set()})[side].add(npc)
+                seen.setdefault(q, {}).setdefault(npc, [v.name, v.name])[1] = v.name
+    return {q: {"h": sorted(s["h"]), "a": sorted(s["a"]), "seen": seen[q]}
+            for q, s in sorted(sides.items()) if s["h"] and s["a"] and s["h"] != s["a"]}
 
 
 SPOT = re.compile(r"[0-9a-z]{4,7}")

@@ -36,7 +36,10 @@ text and the counts in it, and givers that moved; `indexes.forever.changed` list
 Experience measured by players (`forever.xp`) and the places (`forever.seen`) are ForeverDB.net's; the rest of the
 experience is Classic's. Givers, turn-ins and targets carry their spawns (`qnpc`, `qobject`); since 2026-12-08 each creature in `qnpc` also
 carries its model (`display`, classic-db's `creature_template.ModelId1`, the first of ModelId1-4 that's set: 2,386 of
-2,793; Forever's own creatures have none) for the quest givers' faces in ACHIEVED's mini list.
+2,793; Forever's own creatures have none) for the quest givers' faces in ACHIEVED's mini list. Since 2026-12-09 a
+quest that ForeverDB's players have handed in at a Horde NPC and at an Alliance NPC (ForeverDB keeps only the latest
+one; every ForeverDB version since 0.65.0 is read for this) lists both turn-ins, and `qnpc` gives each of those NPCs
+its `side` ("H" / "A"; 8 creatures).
 
 ## License
 

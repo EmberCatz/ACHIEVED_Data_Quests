@@ -69,12 +69,23 @@ def displays(templates) -> dict:
     return out
 
 
-def record(name: str, spawns: str, display=None) -> str:
-    """A qnpc / qobject record: name | spawns | display, trailing empty fields left off."""
-    parts = [name, spawns or "", str(display) if display else ""]
+def record(name: str, spawns: str, display=None, side: str = "") -> str:
+    """A qnpc / qobject record: name | spawns | display | side, trailing empty fields left off."""
+    parts = [name, spawns or "", str(display) if display else "", side or ""]
     while len(parts) > 1 and parts[-1] == "":
         parts.pop()
     return "|".join(parts)
+
+
+def turnin_sides(fdb: dict | None) -> dict:
+    """{npc: "H" / "A"}: the turn-ins ForeverDB's players saw one side use, for quests seen on both
+    (achieved_fdb_read.turnins, 2026-12-09)."""
+    out = {}
+    for both in ((fdb or {}).get("turnins") or {}).values():
+        for key, side in (("h", "H"), ("a", "A")):
+            for npc in both.get(key) or []:
+                out[int(npc)] = side
+    return out
 
 
 def num(v) -> int:
@@ -401,6 +412,18 @@ def fdb_fill(quests: dict, fdb: dict, classic: set) -> tuple[list, dict, dict]:
         enders = [x for x in fields[13].split(",") if x]
         if len(starters) > 1 and enders and set(enders) < set(starters):
             fields[13] = ",".join(starters)
+        # (2026-12-09, the user: "keep both turn-ins") a quest ForeverDB's versions saw handed in at a Horde and at an
+        # Alliance NPC (fdb_read.turnins; 95534 flipped from Tarren Mill to Southshore in 0.90.0) keeps both: the quest
+        # panel shows each with its side's icon and the map points at your side's
+        both = (fdb.get("turnins") or {}).get(str(qid))
+        if both and not fields[14]:
+            enders = [x for x in fields[13].split(",") if x]
+            for npc in both["h"] + both["a"]:
+                if str(npc) not in enders:
+                    enders.append(str(npc))
+                    if names.get(str(npc)):
+                        npc_names[npc] = text(names[str(npc)])
+            fields[13] = ",".join(enders)
         if not fields[15] and facts.objective(f):
             fields[15] = text(f["objective"])
         if fields != before:
@@ -513,6 +536,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             obj_names.setdefault(i, obj_classic[i])
     npc_classic = {num(r["Entry"]): text(r["Name"]) for r in rows(data, "creature_template")}
     npc_display = displays(rows(data, "creature_template"))
+    npc_side = turnin_sides(fdb_json)
     for i in npc_at:
         if npc_classic.get(i):
             npc_names.setdefault(i, npc_classic[i])
@@ -593,7 +617,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     for domain, names, at in (("qnpc", npc_names, npc_at), ("qobject", obj_names, obj_at)):
         lines += schema.head(domain)
         extra = npc_display if domain == "qnpc" else {}
-        lines += [f"\t\t[{k}] = {q(record(v, ';'.join(at.get(k) or []), extra.get(k)))}," for k, v in sorted(names.items())]
+        sides = npc_side if domain == "qnpc" else {}
+        lines += [f"\t\t[{k}] = {q(record(v, ';'.join(at.get(k) or []), extra.get(k), sides.get(k)))},"
+                  for k, v in sorted(names.items())]
         lines += ["\t},", "})"]
     lines.append("")
     if api_ids or api_cleared:

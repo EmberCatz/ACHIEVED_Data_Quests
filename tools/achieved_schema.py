@@ -110,6 +110,18 @@ ADDONS: dict[str, tuple[str, ...]] = {
 }
 
 
+# (2026-12-09, the user's ask) how a data addon shows in the game's addon list: ACHIEVED's icon (its own Media/Icon,
+# ACHIEVED is a dependency) and ACHIEVED's title colour. The build scripts write their TOC's first lines with these;
+# achieved_devbuild.py points the icon at ACHIEVEDdev's folder for the dev build.
+TITLE_COLOUR = "|cffb48cffACHIEVED|r"
+ICON = "Interface\\AddOns\\ACHIEVED\\Media\\Icon"
+
+
+def toc_title(what: str) -> str:
+    """A data addon's Title and IconTexture lines: `what` is the part after "ACHIEVED data: "."""
+    return f"## Title: {TITLE_COLOUR} data: {what}\n## IconTexture: {ICON}\n"
+
+
 def fields(domain: str) -> tuple[str, ...]:
     return DOMAINS[domain]
 

@@ -438,8 +438,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
         dt = json.loads(droptables.read_text(encoding="utf-8"))
     (folder / f"{name}.toc").write_text(
         "## Interface: 16001\n"
-        + ("## Title: ACHIEVED data: loot tables (Classic + Forever)\n" if seen else
-           "## Title: ACHIEVED data: loot tables (Classic)\n")
+        + schema.toc_title("loot tables (Classic + Forever)" if seen else "loot tables (Classic)")
         + "## Notes: Creature, skinning, fishing and shared loot tables with drop chances, and Classic's dungeons and bosses, from CMaNGOS classic-db (Classic values).\n"
         + ("## Author: EmberCatz (data: CMaNGOS classic-db contributors"
            + (", AllTheThings contributors" if att_commit else "") + (", ForeverDB.net players" if seen else "")

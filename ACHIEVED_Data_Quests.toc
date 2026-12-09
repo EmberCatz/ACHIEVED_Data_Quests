@@ -1,5 +1,6 @@
 ## Interface: 16001
-## Title: ACHIEVED data: quests (Classic + Forever)
+## Title: |cffb48cffACHIEVED|r data: quests (Classic + Forever)
+## IconTexture: Interface\AddOns\ACHIEVED\Media\Icon
 ## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS classic-db; Forever's own quests from AllTheThings.
 ## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors, ForeverDB.net players)
 ## LoadOnDemand: 1

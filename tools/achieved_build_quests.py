@@ -554,13 +554,13 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.toc").write_text(
         "## Interface: 16001\n"
-        + ("## Title: ACHIEVED data: quests (Classic + Forever)\n"
+        + (schema.toc_title("quests (Classic + Forever)") +
            "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS "
            "classic-db; Forever's own quests from AllTheThings.\n"
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors, AllTheThings contributors"
            + (", ForeverDB.net players" if fdb_ids else "") + ")\n"
            if att_ids else
-           "## Title: ACHIEVED data: quests (Classic)\n"
+           schema.toc_title("quests (Classic)") +
            "## Notes: Every Classic quest with zone, levels, givers, prerequisites and objectives, from CMaNGOS classic-db.\n"
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"

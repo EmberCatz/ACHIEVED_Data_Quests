@@ -202,13 +202,16 @@ function SANDBOX_WALK(roots)
                 ctx = copy(ctx, "npc", id) ctx.quest = nil ctx.obj = nil
             elseif f == "o" and num(id) then
                 ctx = copy(ctx, "obj", id) ctx.npc = nil ctx.quest = nil
+            elseif f == "e" and num(rawget(t, "creatureID")) then
+                -- (2026-12-10) an encounter with its boss's id (ATT's Onyxia and Hyjal since 543f4ce1): its loot drops from him
+                ctx = copy(ctx, "npc", rawget(t, "creatureID")) ctx.quest = nil ctx.obj = nil
             elseif f == "i" and num(id) then
                 -- (2026-12-09, quest mechanics) node: its cost; parent: the item it is listed under
                 items[#items + 1] = { item = id, npc = ctx.npc, quest = ctx.quest, obj = ctx.obj, header = ctx.header, map = ctx.map,
                     root = ctx.root, event = ctx.event, inst = ctx.inst, named = ctx.named, node = t, parent = ctx.item }
                 ctx = copy(ctx, "item", id)
             end
-            if f ~= "i" and (f == "q" or f == "n" or f == "o") then ctx = copy(ctx, "item", nil) end
+            if f ~= "i" and (f == "q" or f == "n" or f == "o" or f == "e") then ctx = copy(ctx, "item", nil) end
         end
         for k, v in pairs(t) do
             if type(v) == "table" and k ~= "__args" then visit(v, ctx) end
@@ -680,7 +683,8 @@ def zone_tree(lua, roots) -> dict:
                 continue
             rec = flags(e)
             if cat == "encounter":
-                crs = ids(e["node"]["crs"]) + ids(e["node"]["cr"])
+                # (2026-12-10: ATT gave Hyjal's and Onyxia's bosses e(enc, { creatureID = n }) without crs: their loot lost its boss)
+                crs = ids(e["node"]["crs"]) + ids(e["node"]["cr"]) + ids(e["node"]["creatureID"])
                 rec["enc"], rec["id"] = rec["id"], crs[0] if crs else 0
             rec["items"] = []
             b = bucket_of(e)

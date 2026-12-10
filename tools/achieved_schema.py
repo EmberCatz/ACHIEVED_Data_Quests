@@ -29,6 +29,14 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     "recipe": ("skill:n", "req:n", "source:n", "item:n", "name:s", "reagents:s", "kind:s", "slot:n", "spec:n",
                "focus:n", "tools:s", "level:n", "quality:n", "yellow:n", "green:n", "grey:n"),
     "npcpos": ("name:s", "spawns:s", "side:s", "type:n", "rank:n", "level:s", "respawn:s"),
+    # (2026-12-10, the user's ask: where every creature roams) what npcpos' two or three spawns leave out, for the panel
+    # map, the nearest spawn and waypoints (Core/Where.lua; achieved_build_items.npc_roam): more = every other classic-db
+    # spawn ("map:x:y;...", one within ROAM_NEAR yards of a kept one left out); wander = how far it strays from its
+    # spawn in yards (classic-db's spawndist, when at least half its spawns wander); paths = its patrol routes
+    # ("map:x,y x,y ...;...", creature_movement / _template, simplified to ROAM_PATH_TOL yards; walked in a loop);
+    # seen = the spots ForeverDB's players saw it in Forever (rares, world coordinates); pool = how many of its spots
+    # hold it at once (ForeverDB's poolLimit, else classic-db's pool_template max_limit; nil = all)
+    "npcroam": ("more:s", "wander:n", "paths:s", "seen:s", "pool:n"),
     "trainer": ("npcs:s",),
     # (2026-11-22) the craft spells each trainer teaches (npc_trainer + its template): Current Zone lists them per trainer
     "teach": ("spells:s",),
@@ -116,7 +124,7 @@ DOMAINS: dict[str, tuple[str, ...]] = {
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
                             "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance",
-                            "vendor", "weapon", "event", "secret", "grimoire", "trainspell", "howto"),
+                            "vendor", "weapon", "event", "secret", "grimoire", "trainspell", "howto", "npcroam"),
     "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon", "dtdrops"),
     "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook", "qitem"),
 }

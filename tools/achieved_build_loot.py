@@ -134,23 +134,74 @@ def parse_values(text: str):
         i += 1
 
 
+# (2026-12-10) a spawn with id 0 is "one of these": classic-db names its creatures in creature_spawn_entry (objects:
+# gameobject_spawn_entry), or puts the spawn in a spawn group whose spawn_group_entry rows list them (group Type 0
+# creatures, 1 objects). Every builder read such spawns as nobody's: 2,802 creature and 3,614 object spawns in the
+# release, 7,974 creature spawns once classic-db's updates are applied (achieved_classicdb.py; Stratholme's undead
+# moved into groups). read_dump hands them out as one row per creature or object that may stand there.
+SPAWN_KINDS = {"creature": ("creature_spawn_entry", "0"), "gameobject": ("gameobject_spawn_entry", "1")}
+SPAWN_HELPERS = ("creature_spawn_entry", "gameobject_spawn_entry", "spawn_group", "spawn_group_spawn",
+                 "spawn_group_entry")
+
+
+def expand_spawns(data: dict) -> None:
+    """In place: each `creature` / `gameobject` row with id 0 becomes one row per entry that may spawn there (same
+    guid); a row nobody is named for stays out."""
+    def dicts(t):
+        cols, rs = data.get(t) or ([], [])
+        return [dict(zip(cols, r)) for r in rs]
+    group_of = {r["Guid"]: r["Id"] for r in dicts("spawn_group_spawn")}
+    group_type = {r["Id"]: r["Type"] for r in dicts("spawn_group")}
+    group_entries = {}
+    for r in dicts("spawn_group_entry"):
+        group_entries.setdefault(r["Id"], []).append(r["Entry"])
+    for table, (named, gtype) in SPAWN_KINDS.items():
+        if table not in data:
+            continue
+        cols, rs = data[table]
+        if "id" not in cols or "guid" not in cols:
+            continue
+        i_id, i_guid = cols.index("id"), cols.index("guid")
+        by_guid = {}
+        for r in dicts(named):
+            by_guid.setdefault(r["guid"], []).append(r["entry"])
+        out = []
+        for r in rs:
+            if r[i_id] not in ("0", 0):
+                out.append(r)
+                continue
+            g = group_of.get(r[i_guid])
+            entries = by_guid.get(r[i_guid]) or (group_entries.get(g, []) if group_type.get(g) == gtype else [])
+            for e in dict.fromkeys(entries):
+                copy = list(r)
+                copy[i_id] = e
+                out.append(copy)
+        data[table] = (cols, out)
+
+
 def read_dump(path: pathlib.Path) -> dict:
-    """Columns and rows of the tables we need: {table: (columns, rows)}."""
-    columns, rows = {t: [] for t in TABLES}, {t: [] for t in TABLES}
+    """Columns and rows of the tables we need: {table: (columns, rows)}. Spawns with id 0 come out as one row per
+    creature or object that may stand there (expand_spawns)."""
+    wanted = set(TABLES)
+    if wanted & set(SPAWN_KINDS):
+        wanted |= set(SPAWN_HELPERS)
+    columns, rows = {t: [] for t in wanted}, {t: [] for t in wanted}
     current = None
     with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
         for line in f:
             m = re.match(r"CREATE TABLE `(\w+)`", line)
             if m:
-                current = m.group(1) if m.group(1) in TABLES else None
+                current = m.group(1) if m.group(1) in wanted else None
                 continue
             if current and line.startswith("  `"):
                 columns[current].append(line.split("`")[1])
                 continue
             m = re.match(r"INSERT INTO `(\w+)` VALUES ", line)
-            if m and m.group(1) in TABLES:
+            if m and m.group(1) in wanted:
                 rows[m.group(1)].extend(parse_values(line[m.end():]))
-    return {t: (columns[t], rows[t]) for t in TABLES}
+    data = {t: (columns[t], rows[t]) for t in wanted}
+    expand_spawns(data)
+    return {t: data[t] for t in TABLES}
 
 
 # ------------------------------------------------------------------------------------------- loot rules
@@ -480,6 +531,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
     tools.mkdir(exist_ok=True)
     shutil.copy2(__file__, tools / pathlib.Path(__file__).name)
     shutil.copy2(HERE / "achieved_schema.py", tools / "achieved_schema.py")
+    shutil.copy2(HERE / "achieved_classicdb.py", tools / "achieved_classicdb.py")  # (2026-12-10: makes the input dump)
     if seen:  # GPL-3.0 7(b): ForeverDB's notices travel with the data
         sys.path.insert(0, str(HERE))  # (python -I leaves the script's folder out)
         from achieved_fdb_read import copy_fdb_notices

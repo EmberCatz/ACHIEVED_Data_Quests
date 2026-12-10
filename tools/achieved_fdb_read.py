@@ -285,7 +285,10 @@ def rares(ns) -> dict:
                     pass
         out[int(npc)] = {"name": f[0], "levels": [num(f[1]) or 0, num(f[2]) or 0], "rank": num(f[4]) or 0,
                          "respawn": [num(f[7]) or 0, num(f[8]) or 0], "spots": seen or spots(f[12]),
-                         "seen": bool(seen), "loot": loot}
+                         "seen": bool(seen), "loot": loot,
+                         # (2026-12-10) how many of its spots hold it at once (poolLimit; 0 = not said): Data_Items'
+                         # npcroam "pool", the panel map's "1 of 12 spots at a time"
+                         "pool": num(f[10]) or 0}
     return out
 
 

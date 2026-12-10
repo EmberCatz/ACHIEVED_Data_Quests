@@ -61,11 +61,12 @@ def rows(data, table):
 
 
 def displays(templates) -> dict:
-    """npc -> its first non-zero ModelId1-4 (classic-db's creature_template; 2026-12-08, the quest givers' portraits)."""
+    """npc -> its first non-zero ModelId1-4 (classic-db's creature_template; 2026-12-08, the quest givers' portraits).
+    (2026-12-10) The updated database (achieved_classicdb.py) names them DisplayId1-4: either is read."""
     out = {}
     for r in templates:
-        for col in ("ModelId1", "ModelId2", "ModelId3", "ModelId4"):
-            d = num(r.get(col))
+        for i in (1, 2, 3, 4):
+            d = num(r.get(f"ModelId{i}") or r.get(f"DisplayId{i}") or 0)
             if d > 0:
                 out[num(r["Entry"])] = d
                 break
@@ -670,7 +671,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
     for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py", HERE / "achieved_quest_facts.py",
-                   HERE / "achieved_quest_mech.py", HERE / "achieved_schema.py"):
+                   HERE / "achieved_quest_mech.py", HERE / "achieved_schema.py",
+                   HERE / "achieved_classicdb.py"):  # (2026-12-10: makes the input dump)
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)

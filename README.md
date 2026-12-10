@@ -27,7 +27,9 @@ events). ACHIEVED's own `/achieved probe quests` asked the server for each one (
 page leaves them out unless you've done one or have it in your log. A rebuild after the next probe updates the list.
 
 Since 2026-11-22, for ACHIEVED's Current Zone page: `quest` fields `startZones` (the zones, as uiMaps, where the
-quest's givers stand: classic-db's creature and gameobject spawns placed in the client's zone rectangles, else
+quest's givers stand: classic-db's creature and gameobject spawns placed by the client's terrain since 2026-12-10
+(`tools/achieved_terrain.py`, as in ACHIEVED_Data_Items; `qnpc` / `qobject` spots in two or more zone rectangles carry
+their zone, `0:-9931:573@1429`), before that in the client's zone rectangles, else
 AllTheThings' coordinates) and `kind` (1 dungeon, 2 raid, 3 PvP: the client's Map.InstanceType of the quest's zone,
 QuestSort Battlegrounds, quest type 41); and `qbook`, Forever's Library Books from AllTheThings: each book quest's book
 item and the zones it is found in, and how many books each milestone quest needs.

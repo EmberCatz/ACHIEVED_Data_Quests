@@ -37,6 +37,7 @@ import achieved_schema as schema  # noqa: E402  (every domain's field list)
 import achieved_quest_facts as facts  # noqa: E402  (what a quest asks for, gives, where; Forever's corrections)
 import achieved_quest_mech as mech_of  # noqa: E402  (how a quest's items come about: qitem)
 import achieved_wiki_apply as wiki_of  # noqa: E402  (warcraft.wiki.gg's facts, CC BY-SA 4.0: the last source)
+import achieved_build_items as items  # noqa: E402  (zones: rectangles, the client's terrain, spot hints)
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template", "creature",
@@ -326,18 +327,15 @@ def start_zones(data, quests: dict, att: dict | None) -> dict:
     """{quest: {uiMap}}: the zones its givers stand in. Classic's givers by classic-db's spawns (creature, gameobject)
     placed in the client's zone rectangles (achieved_build_items.zone_rects); Forever's by ATT's coordinates (the
     quest's own, its givers', aqd / hqd's)."""
-    import achieved_build_items as items
     rects = items.zone_rects(items.ZONE_BUILD)
     if not rects:
         return {}
     npc_zones = items.creature_zones(data, rects)
     obj_zones = {}
     for r in rows(data, "gameobject"):
-        m, x, y = num(r["map"]), float(r["position_x"]), float(r["position_y"])
-        for z in rects:
-            if z[0] == m and z[1] <= x <= z[2] and z[3] <= y <= z[4]:
-                obj_zones.setdefault(num(r["id"]), set()).add(z[5])
-                break
+        ui = items.zone_at(rects, num(r["map"]), float(r["position_x"]), float(r["position_y"]))
+        if ui:
+            obj_zones.setdefault(num(r["id"]), set()).add(ui)
     att_q = (att or {}).get("quests") or {}
     att_npc = {int(k): v for k, v in ((att or {}).get("npcs") or {}).items()}
     out = {}
@@ -660,7 +658,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         lines += schema.head(domain)
         extra = npc_display if domain == "qnpc" else {}
         sides = npc_side if domain == "qnpc" else {}
-        lines += [f"\t\t[{k}] = {q(record(v, ';'.join(at.get(k) or []), extra.get(k), sides.get(k)))},"
+        # (2026-12-10) a spot on a zone border carries its zone by the client's terrain ("@uiMap", items.hint_spots)
+        lines += [f"\t\t[{k}] = {q(record(v, items.hint_spots(';'.join(at.get(k) or [])), extra.get(k), sides.get(k)))},"
                   for k, v in sorted(names.items())]
         lines += ["\t},", "})"]
     lines.append("")
@@ -672,7 +671,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     tools.mkdir(exist_ok=True)
     for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py", HERE / "achieved_quest_facts.py",
                    HERE / "achieved_quest_mech.py", HERE / "achieved_schema.py",
-                   HERE / "achieved_classicdb.py"):  # (2026-12-10: makes the input dump)
+                   HERE / "achieved_classicdb.py",  # (2026-12-10: makes the input dump)
+                   HERE / "achieved_terrain.py", HERE / "achieved_build_items.py"):  # (zones on a border)
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)
@@ -716,6 +716,7 @@ def main() -> None:
     if fdbapi is not None:
         import achieved_fdbapi_merge as fm
         out = fm.guard_out(pathlib.Path(args[1]) if len(args) > 1 else fm.OUT_ROOT)
+    items.use_terrain()  # (2026-12-10: zones by the client's terrain; without it by rectangles, as before)
     print(build(pathlib.Path(args[0]), out, commit, forever, ATT_FILE if forever and ATT_FILE.exists() else None,
                 fdb=FDB_FILE if forever and FDB_FILE.exists() else None, fdbapi=fdbapi,
                 wiki=wiki_of.FILE if forever and wiki_of.FILE.exists() else None))

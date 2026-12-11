@@ -93,6 +93,24 @@ def turnin_sides(fdb: dict | None) -> dict:
     return out
 
 
+def add_twins(quests: dict, fdb: dict | None) -> int:
+    """(2026-12-11, data_implementation.md step 2) ForeverDB's qfTwin as the quest's `twin`, both ways ("done under one
+    is done under both"; it lists some pairs one way only, 5882 -> 4103). Only pairs whose two quests we have; a quest
+    named twice keeps its first twin. Returns the quests that got one (the forever.twins index: the addon finds them
+    without decoding every quest)."""
+    pairs = {}
+    for q, t in ((fdb or {}).get("twins") or {}).items():
+        q, t = int(q), int(t)
+        if q != t and q in quests and t in quests:
+            pairs.setdefault(q, t)
+            pairs.setdefault(t, q)
+    for q, t in pairs.items():
+        f = facts.unpack(quests[q])
+        f["twin"] = str(t)
+        quests[q] = facts.pack(f)
+    return sorted(pairs)
+
+
 def num(v) -> int:
     try:
         return int(float(v))
@@ -516,6 +534,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         npc_names.setdefault(npc, text(n))
     if wiki_json:
         print(f"warcraft.wiki.gg: {len(wiki_ids)} quests filled in, {len(wiki_npcs)} people brought in")
+    twins = add_twins(quests, fdb_json)
+    print(f"Quest twins (ForeverDB's qfTwin, both ways): {len(twins)}")
     api_ids, api_cleared = [], 0
     if fdbapi and fdbapi.get("quests"):  # (2026-11-28) ForeverDB's API, after the addon data: fills what is still empty
         import achieved_fdbapi_merge as fm
@@ -626,7 +646,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
     credited = sorted(set(fdb_ids) | set(api_ids))
-    if silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids:
+    if silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids or twins:
         from achieved_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
@@ -637,6 +657,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\tfdb = {q(pack_ids(credited))},")
         if wiki_ids:  # (2026-12-09) the quests warcraft.wiki.gg filled in: the drawer credits it
             lines.append(f"\t\twiki = {q(pack_ids(wiki_ids))},")
+        if twins:  # (2026-12-11) the quests with a twin (ns.QuestTwin reads only these)
+            lines.append(f"\t\ttwins = {q(pack_ids(twins))},")
         if unoffered:
             lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
         # (2026-11-29) Classic quests Forever changed; quests with players' XP; quests with spots players saw in Forever

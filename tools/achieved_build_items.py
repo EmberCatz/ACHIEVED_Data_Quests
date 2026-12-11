@@ -565,6 +565,11 @@ def source_records(data, att: dict | None = None, fdb: dict | None = None, facti
     return out
 
 
+# Where ForeverDB's named drop matches several creatures and ForeverDB's team told us which one they mean (item ->
+# creature). 2026-12-11, by mail: Sand Crawler Meat's "Shore Crawler" is Forever's 256807, not Classic's 1216.
+FDB_DROP_PICK = {268345: 256807}
+
+
 def fdb_item_sources(data, att, fdb, factions: dict, src: dict, entry, client: dict | None = None) -> None:
     """ForeverDB's item facts (PLAN.md F1, 2026-11-19; achieved_fdb_read: "sold", "itemFacts"), into src in place:
     - its vendors (NPCs.lua: Forever's vendors too) join the item's vendors;
@@ -648,6 +653,8 @@ def fdb_item_sources(data, att, fdb, factions: dict, src: dict, entry, client: d
             else:
                 counts["ambiguous" if box or chest else "unknown"] += 1
             continue
+        if len(ids) > 1 and FDB_DROP_PICK.get(item) in ids:
+            ids = {FDB_DROP_PICK[item]}
         if len(ids) != 1:
             counts["ambiguous"] += 1
             continue
@@ -900,6 +907,58 @@ def tame_records(data) -> dict:
             out[num(r["Entry"])] = "|".join([str(num(r["Family"])), str(num(r["MinLevel"])), str(num(r["MaxLevel"])),
                                              str(num(r.get("Rank", 0))), name])
     return out
+
+
+def beast_displays(data, tame: dict, untame: dict) -> dict:
+    """(2026-12-10, the user's report: Hunter pets' models sometimes empty) each beast's display id as the last field
+    of its tame / untame record, in place: the first non-zero DisplayId1-4 (ModelId1-4 in the bare release) of its
+    classic-db creature_template. Beasts only ATT or ForeverDB know have none (the page asks the server for those)."""
+    shown = {}
+    for r in rows_as_dicts(data["creature_template"]):
+        for i in (1, 2, 3, 4):
+            d = num(r.get(f"DisplayId{i}") or r.get(f"ModelId{i}") or 0)
+            if d > 0:
+                shown[num(r["Entry"])] = d
+                break
+    counts = {"tame": 0, "untame": 0, "none": 0}
+    for name, recs in (("tame", tame), ("untame", untame)):
+        width = schema.width(name)
+        for npc, rec in recs.items():
+            d = shown.get(int(npc))
+            if not d:
+                counts["none"] += 1
+                continue
+            f = (rec.split("|") + [""] * width)[:width]
+            f[schema.index(name, "display")] = str(d)
+            recs[npc] = "|".join(f)
+            counts[name] += 1
+    return counts
+
+
+def trainer_displays(data, teach: dict, trainers: dict) -> int:
+    """(2026-12-11, the user's ask: a profession trainer's face beside its profession icon in Current Zone and the mini
+    list) each profession trainer's display id as teach's `display`, in place: the first non-zero DisplayId1-4 of its
+    classic-db creature_template, as beast_displays. A trainer of trainer_records with no recipe list gets a record of
+    its display alone (spells empty: read as nil). Returns how many got one."""
+    shown = {}
+    for r in rows_as_dicts(data["creature_template"]):
+        for i in (1, 2, 3, 4):
+            d = num(r.get(f"DisplayId{i}") or r.get(f"ModelId{i}") or 0)
+            if d > 0:
+                shown[num(r["Entry"])] = d
+                break
+    width, at = schema.width("teach"), schema.index("teach", "display")
+    npcs = set(teach) | {n for s in trainers.values() for n in s}
+    n = 0
+    for npc in npcs:
+        d = shown.get(int(npc))
+        if not d:
+            continue
+        f = ((teach.get(npc) or "").split("|") + [""] * width)[:width]
+        f[at] = str(d)
+        teach[npc] = "|".join(f)
+        n += 1
+    return n
 
 
 HUNTER_FAMILIES = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 20, 21, 24, 25, 26, 27, 312, 319}  # (312 Core Hound, 319 Fox: Forever's)
@@ -1188,9 +1247,11 @@ def cooking_records(data) -> dict:
 MAX_SPAWNS = 3
 
 
-def trainer_records(data) -> dict:
+def trainer_records(data, fdb: dict | None = None) -> dict:
     """Profession trainers by skill line: {skill line: set of creature entries}. A trainer teaches the spells of its own
-    npc_trainer rows or of the npc_trainer_template its creature_template points to."""
+    npc_trainer rows or of the npc_trainer_template its creature_template points to. (2026-12-11, data_implementation.md
+    step 1) ForeverDB's profTrainers join them per line: Herbalism's and Skinning's trainers (classic-db's rows for
+    them name no skill line) and Forever's own trainers (not in classic-db at all)."""
     lines = set(PROFESSIONS) | {COOKING, 356, 129}  # + cooking, fishing, first aid
     by_entry, by_template = {}, {}
     for r in rows_as_dicts(data["npc_trainer"]):
@@ -1205,7 +1266,16 @@ def trainer_records(data) -> dict:
         skills = by_entry.get(entry, set()) | by_template.get(num(r.get("TrainerTemplateId") or 0), set())
         for line in skills:
             out.setdefault(line, set()).add(entry)
+    added = 0
+    for line, npcs in ((fdb or {}).get("profTrainers") or {}).items():
+        have = out.setdefault(int(line), set())
+        added += len(set(npcs) - have)
+        have.update(int(n) for n in npcs)
+    TRAINER_COUNTS["fdb"] = added
     return out
+
+
+TRAINER_COUNTS = {"fdb": 0}  # trainers ForeverDB's profTrainers added (the build prints it)
 
 
 ERA_BUILD = "1.15.9.70576"  # Classic Era's client tables (wago.tools), as PET_SPELL_BUILD
@@ -2382,9 +2452,11 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     if fdb and snap_build and fdb.get("recipes"):  # Forever's profession table over Classic's (with the Forever build)
         fdb_counts = fdb_recipes(fdb, data, client, cooking, recipes, snap_build)
         print(f"ForeverDB's recipes: {fdb_counts}")
-    trainers = trainer_records(data)
+    trainers = trainer_records(data, fdb)
+    print(f"Profession trainers: {sum(len(v) for v in trainers.values()):,}, {TRAINER_COUNTS['fdb']} of them from ForeverDB")
     teach = teach_records(data, {int(k) for k in recipes} | {int(k) for k in cooking})
     print(f"Trainers' recipe lists: {len(teach)}, zone-only drops: {ONLY_COUNT[0]}")
+    print(f"Trainers' display ids: {trainer_displays(data, teach, trainers)}")
     entrances = entrance_records(data, att)
     print(f"Instance entrances: {len(entrances)}")
     weapons = weapon_records(data)
@@ -2443,6 +2515,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     from_cache = cache_beasts(tame, places, cache, (fdb or {}).get("creatureLevels"))
     print(f"Creature cache (achieved_wdb.py): {from_cache}")
     untame = {k: v for k, v in untame.items() if k not in tame}  # (ForeverDB's and ATT's beasts joined tame)
+    print(f"Beasts' display ids: {beast_displays(data, tame, untame)}")
     zones = zone_records(att, factions or (faction_ids(snap_build) if snap_build and att else {}))
     secrets = secret_records(att)
     if att:
@@ -2470,7 +2543,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            + (", AllTheThings contributors" if att else "") + (", ForeverDB.net players" if fdb else "") + ")\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam\n"
+        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att.get('commit', '?')} (vendors and "
@@ -2580,6 +2653,10 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(trainspells.items())]
     lines += ["\t},", "})", *schema.head("howto")]
     lines += [f"\t\t[{k}] = {q(en + '|' + de)}," for k, (en, de) in sorted(howto.items())]
+    prices = price_records(client, sources)
+    print(f"Prices: {len(prices):,} items, {sum(1 for v in prices.values() if '|' in v):,} with a vendor's price")
+    lines += ["\t},", "})", *schema.head("price")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(prices.items())]
     lines += ["\t},", "})", ""]
     if api_counts:
         import achieved_fdbapi_merge as fm
@@ -2621,6 +2698,32 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         wiki_of.notice(folder)
         shutil.copy2(wiki_file, folder / "tools" / wiki_file.name)
     return {"folder": folder, "wiki": dict(WIKI_COUNTS) if wiki else None, "forever": snap_build, "fdbapi": api_counts, "gear": len(gear), "sources": len(sources), "tame": len(tame), "cooking": len(cooking), "recipe": len(recipes), "npcpos": len(places), "npcroam": len(roam), "bytes": (folder / "Data.lua").stat().st_size}
+
+
+def price_records(client, sources) -> dict:
+    """(2026-12-10, the user's ask: vendor prices) item -> "sell|buy|count" from the client's item table
+    (data/forever_client_items.json, ItemSparse with Forever's hotfixes): copper a vendor pays for one, and for items
+    some vendor sells (itemsrc `vendors`) the copper it charges for `count` of them (count 1 left out). Items that are
+    worth nothing to a vendor and sold by none get no record. Without the client table (a Classic-only build): none."""
+    if not client:
+        return {}
+    vendors_at = schema.index("itemsrc", "vendors")
+    sold = set()
+    for iid, rec in sources.items():
+        f = rec.split("|")
+        if len(f) > vendors_at and f[vendors_at]:
+            sold.add(int(iid))
+    out = {}
+    for key, it in client.get("items", {}).items():
+        iid = int(key)
+        sell, buy, count = int(it.get("sell") or 0), int(it.get("buy") or 0), int(it.get("buyCount") or 1)
+        if iid not in sold:
+            buy = 0
+        if not sell and not buy:
+            continue
+        f = [str(sell) if sell else "", str(buy) if buy else "", str(count) if buy and count > 1 else ""]
+        out[iid] = "|".join(f).rstrip("|")
+    return out
 
 
 def main() -> None:

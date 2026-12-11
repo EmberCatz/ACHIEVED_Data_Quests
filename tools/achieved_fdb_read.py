@@ -49,7 +49,15 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
           features, 2026-11-19),
   "favor": {"currency", "rep": {"A", "H"}, "vendors": {npc: [name, side, profession name or ""]},
            "offers": {npc: {item: price in Favor}}, "ranks": {item: reputation rank it needs},
-           "crates": [[crate item, Favor it earns, "item:count,..." to fill it]]} (Favor.lua: Merchant's Favor).
+           "crates": [[crate item, Favor it earns, "item:count,..." to fill it]]} (Favor.lua: Merchant's Favor),
+  "profTrainers": {skill line: [npc, ...]} (NPCs.lua profTrainers: profession trainers by profession name, turned into
+          skill lines by PROF_LINES; 2026-12-11, data_implementation.md step 1: Herbalism and Skinning trainers, whose
+          classic-db rows name no skill, and Forever's own trainers, which classic-db lacks),
+  "twins": {quest: twin} (QuestForever.lua qfTwin: the same quest under another number, same title, level, giver,
+          ender, masks and text; done under one is done under both. As ForeverDB lists it: some pairs one way only),
+  "counts": {table: records} (2026-12-11, data_implementation.md D0: every ForeverDB table read() reads, by TABLES;
+          the watch's report compares them with the extract in use, so a table ForeverDB renames or drops shows),
+  "missing": [tables read() expected but didn't find] (a warning, not a crash: older versions lack newer tables).
 kind: "n" a creature, "o" a game object.
 """
 import json
@@ -79,6 +87,19 @@ FILES = ("Meta.lua", "QuestForever.lua", "NPCs.lua", "Loot.lua", "Recipes.lua", 
 # Read by achieved_fdbapi_compare.py only. The watch copies FILES + COMPARED and the notices, nothing else: since 0.78.0
 # QuestCompletist.lua is in the addon, "NOT licensed under GPL-3.0: do not copy this file out of the addon".
 COMPARED = ("SearchNames.lua", "Gear.lua")
+# (2026-12-11, D0) Every ForeverDB table read() takes, with where its records sit: None = the table's own entries, a
+# key = the entries of that sub-table, "*" = the entries of every sub-table summed. A new table read() takes goes here
+# too, so its count reaches the watch's report.
+TABLES = {"meta": None, "qfQuests": None, "qfNpcNames": None, "npcs": None, "lootDB": "inst", "recipes": "*",
+          "recipeInfo": None, "sold": None, "items": None, "dungeons": None, "dungeonMaps": None, "rareRows": None,
+          "petBeasts": None, "petFamilies": None, "gatherData": "kinds", "collMounts": None, "collPets": None,
+          "collTitles": None, "qcGone": None, "specialQuests": "chains", "camp": None, "favor": "offers",
+          "qdrop": None, "qfSeen": None, "qfPoi": None, "qxp": "q", "qobj": None, "profTrainers": "*",
+          "qfTwin": None}
+# ForeverDB's profession names -> skill lines (profTrainers)
+PROF_LINES = {"Alchemy": 171, "Blacksmithing": 164, "Enchanting": 333, "Engineering": 202, "Leatherworking": 165,
+              "Tailoring": 197, "Herbalism": 182, "Mining": 186, "Skinning": 393, "Cooking": 185, "First Aid": 129,
+              "Fishing": 356}
 
 SANDBOX = r"""
 NS = {}
@@ -138,6 +159,7 @@ def read(folder: pathlib.Path) -> dict:
         if not ok:
             sys.exit(f"{name}: {err}")
     ns = g.NS
+    counts, missing = count_tables(lua, ns)
     quests = {}
     for k, v in ns.qfQuests.items():
         # title|level|min level|objective text|starts|ends|players who saw it|1 = new in Forever|...
@@ -193,7 +215,47 @@ def read(folder: pathlib.Path) -> dict:
             "questXP": {int(q): int(x) for q, x in ((ns.qxp["q"] if ns.qxp is not None else None) or {}).items()
                         if num(str(q))},
             "questCounts": {int(q): str(v) for q, v in (ns.qobj or {}).items() if num(str(q))},
-            "turnins": turnins(folder)}
+            "turnins": turnins(folder), "profTrainers": prof_trainers(ns),
+            "twins": {int(q): int(t) for q, t in (ns.qfTwin or {}).items() if num(str(q)) and num(str(t))},
+            "counts": counts, "missing": missing}
+
+
+def count_tables(lua, ns) -> tuple[dict, list]:
+    """(2026-12-11, D0) {table: records} for every table in TABLES, and the ones missing. A missing table (or sub-table)
+    becomes an empty one, so read() goes on with it empty; only meta is required."""
+    if ns.meta is None:
+        sys.exit("ForeverDB: no meta table (Meta.lua): not ForeverDB's data, or its format changed")
+    fill = lua.eval("function(ns, name, sub) ns[name] = ns[name] or {} if sub then ns[name][sub] = ns[name][sub] or {} end end")
+    counts, missing = {}, []
+    for name, sub in TABLES.items():
+        t = ns[name]
+        if t is None or (sub not in (None, "*") and t[sub] is None):
+            missing.append(name)
+            print(f"ForeverDB: no table {name}{'.' + sub if sub not in (None, '*') else ''}: read as empty",
+                  file=sys.stderr)
+            fill(ns, name, sub if sub not in (None, "*") else None)
+            counts[name] = 0
+            continue
+        if sub == "*":
+            counts[name] = sum(sum(1 for _ in v.values()) if hasattr(v, "values") else 1 for v in t.values())
+        else:
+            counts[name] = sum(1 for _ in (t[sub] if sub else t).keys())
+    return counts, missing
+
+
+def prof_trainers(ns) -> dict:
+    """NPCs.lua profTrainers = {Alchemy = {npc, ...}, ["First Aid"] = {...}}: {skill line: [npc]} (2026-12-11). A name
+    PROF_LINES doesn't know is left out with a warning (a new profession, or a renamed one)."""
+    out = {}
+    for prof, npcs in (ns.profTrainers or {}).items():
+        line = PROF_LINES.get(str(prof))
+        if not line:
+            print(f"ForeverDB profTrainers: unknown profession {prof!r}, left out", file=sys.stderr)
+            continue
+        ids = sorted({int(n) for n in npcs.values() if isinstance(n, (int, float)) and n > 0})
+        if ids:
+            out[line] = ids
+    return out
 
 
 QF_LINE = re.compile(r'^\[(\d+)\]="((?:[^"\\]|\\.)*)"', re.M)

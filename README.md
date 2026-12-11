@@ -38,6 +38,9 @@ Since 2026-11-29 each record also says what the quest asks for (items, objects),
 experience, reputation), what it needs (skill, reputation) and where it starts, ends and is done. Classic's numbers are
 corrected where Forever differs (`tools/achieved_quest_facts.py`): the quest's level, its title (the server's), its
 text and the counts in it, and givers that moved; `indexes.forever.changed` lists the Classic quests Forever changed.
+Since 2026-12-11 the last `quest` field `twin` names the same quest under another number (ForeverDB's `qfTwin`: same
+title, level, giver, ender and text; made both ways, 20 quests, listed in `indexes.forever.twins`): done under one is
+done under both, and ACHIEVED counts the pair once.
 Experience measured by players (`forever.xp`) and the places (`forever.seen`) are ForeverDB.net's; the rest of the
 experience is Classic's. Givers, turn-ins and targets carry their spawns (`qnpc`, `qobject`); since 2026-12-08 each creature in `qnpc` also
 carries its model (`display`, classic-db's `creature_template.ModelId1`, the first of ModelId1-4 that's set: 2,386 of

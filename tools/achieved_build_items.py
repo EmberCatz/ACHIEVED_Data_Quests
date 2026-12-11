@@ -242,9 +242,12 @@ def faction_ids(build: str) -> dict:
 
 def fdb_counts() -> dict:
     return {"vendors": 0, "rep": 0, "drops": 0, "dropsBy": 0, "containers": 0, "objects": 0, "ambiguous": 0,
-            "unknown": 0, "rareDrops": 0, "bossLoot": 0}
+            "unknown": 0, "rareDrops": 0, "bossLoot": 0, "questDropsBy": 0, "questObjects": 0, "recipeDropsBy": 0,
+            "recipeDropKnown": 0, "recipeDropNone": 0, "recipeDropMany": 0}
 
 
+RECIPE_DROP_CHANCE = re.compile(r"\s+\d+(\.\d+)?%$")  # "Bazzalan 0.04%" -> "Bazzalan"
+RECIPE_DROP_NPC = re.compile(r"NPC (\d+)")
 FDB_SOURCE_COUNTS = fdb_counts()  # what ForeverDB's item facts added on the last build (printed by build())
 
 
@@ -666,6 +669,51 @@ def fdb_item_sources(data, att, fdb, factions: dict, src: dict, entry, client: d
         else:
             e["dropsBy"].add(npc)
             counts["dropsBy"] += 1
+    # (2026-12-11, data_implementation.md step 3) where players looted the items that start a quest (QuestForever.lua
+    # qfItemSrc): a creature we don't list for the item joins its droppers without a chance (the number is its share of
+    # the item's loots, not a chance per kill). An object needs a chance to be shown, which this doesn't give: counted
+    # (questObjects) when we lack it, not added.
+    for item, by in (fdb.get("questItemSrc") or {}).items():
+        e = entry(int(item))
+        for key in by:
+            kind, i = key[0], int(key[1:])
+            if kind == "n" and i not in e["drops"] and i not in e["dropsBy"]:
+                e["dropsBy"].add(i)
+                counts["questDropsBy"] += 1
+            elif kind == "o" and i not in e["objects"]:
+                counts["questObjects"] += 1
+    # (2026-12-11, step 4) Recipes.lua's recipeInfo `dr`: up to three of a recipe item's droppers by name (ForeverDB
+    # calls them Classic data), parts like "Bazzalan 0.04%" (a chance, not kept) or "world drop (level 11-37
+    # creatures)" (skipped). Only for a recipe item we know no drop of at all: it summarizes the Classic data we read
+    # whole from classic-db, and for a world drop it names three creatures of hundreds (measured 2026-12-11: every
+    # recipe item it would have changed had a drop source already, and 470 such names would have pinned world drops
+    # to a few creatures). A name that means one creature joins the item's droppers, chance unknown; the build prints
+    # how many names matched none (an object, or a renamed creature) or several. A jump there: ForeverDB renamed
+    # creatures or changed the field (DAILY.md step 2).
+    for f in (fdb.get("recipes") or {}).values():
+        learned = str(f.get("learned") or "")
+        if learned[:1] != "i" or not learned[1:].isdigit() or not f.get("drops"):
+            continue
+        have = src.get(int(learned[1:]))
+        if have and (have["drops"] or have["dropsBy"] or have["world"]):
+            counts["recipeDropKnown"] += 1
+            continue
+        e = entry(int(learned[1:]))
+        for part in str(f["drops"]).split(", "):
+            name = RECIPE_DROP_CHANCE.sub("", part).strip()
+            if not name or name.startswith("world drop"):
+                continue
+            bare = RECIPE_DROP_NPC.fullmatch(name)  # ("NPC 247248": ForeverDB's stand-in for a creature it can't name)
+            ids = {int(bare.group(1))} if bare else by_name.get(name, set())
+            if len(ids) != 1:
+                counts["recipeDropNone" if not ids else "recipeDropMany"] += 1
+                continue
+            npc = next(iter(ids))
+            if npc in e["drops"] or npc in e["dropsBy"]:
+                counts["recipeDropKnown"] += 1
+            else:
+                e["dropsBy"].add(npc)
+                counts["recipeDropsBy"] += 1
 
 
 # ------------------------------------------------------------------------------------------- output
@@ -2109,6 +2157,16 @@ def focus_ids(build: str) -> dict:
     return out
 
 
+def recipe_yield(f: dict) -> str:
+    """ForeverDB's count of a recipe as the `yield` field: "" for one, "3", or "2-4" when it makes a random count
+    (fewest and most given; count is then their average). 2026-12-11."""
+    lo, hi = int(f.get("fewest") or 0), int(f.get("most") or 0)
+    if hi and lo and hi != lo:
+        return f"{lo}-{hi}"
+    n = int(f.get("count") or 1)
+    return str(n) if n > 1 else ""
+
+
 def fdb_recipes(fdb: dict, data, client: dict | None, cooking: dict, recipes: dict, build: str) -> dict:
     """Lay ForeverDB's profession table over classic-db's recipes, in place; returns counts.
     New recipes join (their made item's kind, slot, level and quality from classic-db or the client's item table);
@@ -2133,7 +2191,7 @@ def fdb_recipes(fdb: dict, data, client: dict | None, cooking: dict, recipes: di
         return {"class": c["class"], "subclass": c["sub"], "InventoryType": c["inv"], "RequiredLevel": c.get("req") or 0,
                 "Quality": c.get("quality") or 0}
 
-    counts = {"new": 0, "changed": 0, "colours": 0, "skipped": 0}
+    counts = {"new": 0, "changed": 0, "colours": 0, "skipped": 0, "yield": 0, "cost": 0}
     for sid, f in sorted(fdb.get("recipes", {}).items(), key=lambda x: int(x[0])):
         sid = int(sid)
         line = FDB_LINES.get(f["prof"])
@@ -2182,6 +2240,14 @@ def fdb_recipes(fdb: dict, data, client: dict | None, cooking: dict, recipes: di
             fields[6] = "camp"
         fields += [str(f["yellow"] or ""), str(f["green"] or ""), str(f["grey"] or "")]
         counts["colours"] += 1
+        # (2026-12-11, data_implementation.md step 4) how many it makes ("2", or "2-4" when random) and the trainer's
+        # cost in copper, as two more fields, only when either is known (records stay as they were otherwise)
+        made_n = recipe_yield(f)
+        cost = int(f.get("cost") or 0)
+        if made_n or cost:
+            fields += [made_n, str(cost) if cost else ""]
+            counts["yield"] += 1 if made_n else 0
+            counts["cost"] += 1 if cost else 0
         table[sid] = "|".join(fields)
     return counts
 

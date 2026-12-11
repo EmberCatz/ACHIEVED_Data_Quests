@@ -40,7 +40,9 @@ corrected where Forever differs (`tools/achieved_quest_facts.py`): the quest's l
 text and the counts in it, and givers that moved; `indexes.forever.changed` lists the Classic quests Forever changed.
 Since 2026-12-11 the last `quest` field `twin` names the same quest under another number (ForeverDB's `qfTwin`: same
 title, level, giver, ender and text; made both ways, 20 quests, listed in `indexes.forever.twins`): done under one is
-done under both, and ACHIEVED counts the pair once.
+done under both, and ACHIEVED counts the pair once. After it, `infer` (2026-12-11): where an objective that only
+names an NPC happens, guessed by ForeverDB from that NPC's place (its `qfInfer`), in `spots`' form and only for
+objectives `spots` has no place for (286 quests). ACHIEVED shows these fainter, as guesses.
 Experience measured by players (`forever.xp`) and the places (`forever.seen`) are ForeverDB.net's; the rest of the
 experience is Classic's. Givers, turn-ins and targets carry their spawns (`qnpc`, `qobject`); since 2026-12-08 each creature in `qnpc` also
 carries its model (`display`, classic-db's `creature_template.ModelId1`, the first of ModelId1-4 that's set: 2,386 of

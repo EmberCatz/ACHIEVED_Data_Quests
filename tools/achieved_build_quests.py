@@ -27,6 +27,7 @@ Output (domain "quest", one Data.lua, format 1, fields joined by "|", empty fiel
   creatures a listed quest asks you to kill, so they have names without QuestieDB.
 """
 import pathlib
+import re
 import shutil
 import sys
 
@@ -93,7 +94,30 @@ def turnin_sides(fdb: dict | None) -> dict:
     return out
 
 
-def add_twins(quests: dict, fdb: dict | None) -> int:
+def add_infer(quests: dict, fdb: dict | None) -> int:
+    """(2026-12-11, data_implementation.md step 5) ForeverDB's guessed objective places (qfInfer) as the quest's
+    `infer`, "objective=spot,spot;...", only for objectives `spots` has no place for (ForeverDB ranks its guesses
+    below every seen place). Returns how many quests got one."""
+    n = 0
+    for q, objs in ((fdb or {}).get("questInfer") or {}).items():
+        q = int(q)
+        if q not in quests:
+            continue
+        f = facts.unpack(quests[q])
+        have = {int(k) for k in re.findall(r"(\d+)=", f.get("spots") or "")}
+        parts = []
+        for o, codes in sorted((int(o), c) for o, c in objs.items()):
+            codes = [c for c in codes if facts.good_spot(c)][:facts.MAX_SPOTS]
+            if o not in have and codes:
+                parts.append(f"{o}={','.join(dict.fromkeys(codes))}")
+        if parts:
+            f["infer"] = ";".join(parts)
+            quests[q] = facts.pack(f)
+            n += 1
+    return n
+
+
+def add_twins(quests: dict, fdb: dict | None) -> list:
     """(2026-12-11, data_implementation.md step 2) ForeverDB's qfTwin as the quest's `twin`, both ways ("done under one
     is done under both"; it lists some pairs one way only, 5882 -> 4103). Only pairs whose two quests we have; a quest
     named twice keeps its first twin. Returns the quests that got one (the forever.twins index: the addon finds them
@@ -535,6 +559,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     if wiki_json:
         print(f"warcraft.wiki.gg: {len(wiki_ids)} quests filled in, {len(wiki_npcs)} people brought in")
     twins = add_twins(quests, fdb_json)
+    print(f"Guessed objective places (ForeverDB's qfInfer): {add_infer(quests, fdb_json)} quests")
     print(f"Quest twins (ForeverDB's qfTwin, both ways): {len(twins)}")
     api_ids, api_cleared = [], 0
     if fdbapi and fdbapi.get("quests"):  # (2026-11-28) ForeverDB's API, after the addon data: fills what is still empty

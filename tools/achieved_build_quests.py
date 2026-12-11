@@ -640,7 +640,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook, qitem\n"
+        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook, qitem, qitemuse\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
@@ -701,6 +701,13 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += schema.head("qitem")
     lines += [f"\t\t[{k}] = {q(mech_of.record(v))}," for k, v in sorted(mech.items())]
     lines += ["\t},", "})"]
+    # (2026-12-11, data_implementation.md 2.1) what each item is to the quests: needed, starts one, part of a quest item
+    import achieved_item_use as item_use
+    uses = item_use.quest_item_use(quests, {k: mech_of.record(v) for k, v in mech.items()})
+    print(f"Item uses (qitemuse): {len(uses):,} items")
+    lines += schema.head("qitemuse")
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(uses.items())]
+    lines += ["\t},", "})"]
     for domain, names, at in (("qnpc", npc_names, npc_at), ("qobject", obj_names, obj_at)):
         lines += schema.head(domain)
         extra = npc_display if domain == "qnpc" else {}
@@ -719,7 +726,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     for script in (pathlib.Path(__file__), HERE / "achieved_build_loot.py", HERE / "achieved_quest_facts.py",
                    HERE / "achieved_quest_mech.py", HERE / "achieved_schema.py",
                    HERE / "achieved_classicdb.py",  # (2026-12-10: makes the input dump)
-                   HERE / "achieved_terrain.py", HERE / "achieved_build_items.py"):  # (zones on a border)
+                   HERE / "achieved_terrain.py", HERE / "achieved_build_items.py",  # (zones on a border)
+                   HERE / "achieved_item_use.py", HERE / "achieved_build_data.py"):  # (2026-12-11: qitemuse)
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)

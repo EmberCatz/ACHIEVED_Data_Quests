@@ -53,6 +53,8 @@ its `side` ("H" / "A"; 8 creatures). Also since 2026-12-09 Forever's "Camping 10
 their profession's skill line in `skill` (neither source gives one; derived from the title), so ACHIEVED's Character
 mode counts only the professions you learned.
 
+Since 2026-12-11 `qitemuse` turns the quests round per item (`tools/achieved_item_use.py`): the quests that need it, the quests it starts and the quest items made from it (3,046 items, about 0.06 MB).
+
 Since 2026-12-09 `qitem` says how a quest's item comes about: what it is made from, the creatures it summons, the
 objects it is used at and the creatures it is used on. Classic's facts come from classic-db's item spells
 (`spell_template`: create item with its reagents, summons, events whose script (`dbscripts_on_event`) summons a

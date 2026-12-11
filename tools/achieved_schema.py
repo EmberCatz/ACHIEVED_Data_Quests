@@ -101,7 +101,9 @@ DOMAINS: dict[str, tuple[str, ...]] = {
                 # (2026-11-29, the Journal: achieved_dungeons.py) Classic's encounter ids, the lore, the entrance, who
                 # drops what is the dungeon's own, its quests, floors, where its bosses stand, pictures; closed: not in Forever
                 "classic:s", "lore:s", "entry:s", "holders:s", "names:s", "wings:s", "quests:s", "floors:s", "spots:s",
-                "art:s", "faces:s", "closed:b"),
+                "art:s", "faces:s", "closed:b",
+                # (2026-12-11, data_implementation.md step 6) the rares inside it (ForeverDB's Rares.lua rareByInst)
+                "rares:s"),
     # ACHIEVED_Data_Quests (achieved_build_quests.py)
     "quest": ("name:s", "level:n", "requiredLevel:n", "zone:n", "races:n", "classes:n", "special:n", "nextQuest:n",
               "preSingle:s", "preGroup:s", "startNpcs:s", "startObjects:s", "startItems:s", "endNpcs:s", "endObjects:s",
@@ -135,15 +137,23 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     # (2026-12-09, achieved_quest_mech.py) how a quest's item comes about: what it is made from ("item:count,..."), the
     # creatures using it summons, the objects it is used at, the creatures it is used on
     "qitem": ("parts:s", "summons:s", "useAt:s", "useOn:s"),
+    # (2026-12-11, data_implementation.md 2.1) what an item is used for, turned round at build time
+    # (achieved_item_use.py; each an IdSet body): Data_Items' craft spells using it as a reagent or a tool, the recipes it
+    # teaches, what its container holds, the Favor crates it fills, the spells that make it; Data_Quests' quests that
+    # need it, quests it starts, quest items made from it; Data_Loot's instances whose own loot lists it
+    "itemuse": ("reagent:s", "tool:s", "teaches:s", "contents:s", "crates:s", "crafted:s"),
+    "qitemuse": ("needed:s", "starts:s", "partOf:s"),
+    "lootuse": ("dungeons:s",),
 }
 
 # which data addon holds which domains (the test reads their Data.lua)
 ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
                             "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance",
-                            "vendor", "weapon", "event", "secret", "grimoire", "trainspell", "howto", "npcroam", "price"),
-    "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon", "dtdrops"),
-    "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook", "qitem"),
+                            "vendor", "weapon", "event", "secret", "grimoire", "trainspell", "howto", "npcroam", "price",
+                            "itemuse"),
+    "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon", "lootuse", "dtdrops"),
+    "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook", "qitem", "qitemuse"),
 }
 
 

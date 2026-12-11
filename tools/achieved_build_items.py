@@ -2609,7 +2609,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            + (", AllTheThings contributors" if att else "") + (", ForeverDB.net players" if fdb else "") + ")\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price\n"
+        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price, itemuse\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att.get('commit', '?')} (vendors and "
@@ -2723,6 +2723,12 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     print(f"Prices: {len(prices):,} items, {sum(1 for v in prices.values() if '|' in v):,} with a vendor's price")
     lines += ["\t},", "})", *schema.head("price")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(prices.items())]
+    # (2026-12-11, data_implementation.md 2.1) what each item is used for, from the domains above
+    import achieved_item_use as item_use
+    uses = item_use.item_use(recipes, cooking, camp, crates, sources)
+    print(f"Item uses (itemuse): {len(uses):,} items")
+    lines += ["\t},", "})", *schema.head("itemuse")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(uses.items())]
     lines += ["\t},", "})", ""]
     if api_counts:
         import achieved_fdbapi_merge as fm
@@ -2735,7 +2741,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
                    HERE / "achieved_schema.py", HERE / "achieved_vendor_types.py", PET_SPELL_DATA, HERE / "achieved_wdb.py",
                    CREATURES if forever else HERE / "-", HOWTO, HERE / "achieved_howto.py",
                    HERE / "achieved_classicdb.py",  # (2026-12-10: makes the input dump)
-                   HERE / "achieved_terrain.py"):  # (2026-12-10: the zone of a spot on a zone border)
+                   HERE / "achieved_terrain.py",  # (2026-12-10: the zone of a spot on a zone border)
+                   HERE / "achieved_item_use.py"):  # (2026-12-11: itemuse)
         if script.exists():
             shutil.copy2(script, tools / script.name)
     if forever:

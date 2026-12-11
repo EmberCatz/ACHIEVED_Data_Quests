@@ -497,8 +497,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
            + (", Forever Drop Tables contributors" if dt else "") + ")\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        + ("## X-ACHIEVED-Data: loot, lootref, fishing, dungeon, dtdrops\n" if dt else
-           "## X-ACHIEVED-Data: loot, lootref, fishing, dungeon\n")
+        + ("## X-ACHIEVED-Data: loot, lootref, fishing, dungeon, lootuse, dtdrops\n" if dt else
+           "## X-ACHIEVED-Data: loot, lootref, fishing, dungeon, lootuse\n")
         + ("## X-License: GPL-3.0 (DropTables.lua: CC BY-SA 4.0)\n" if dt else "## X-License: GPL-3.0\n")
         + f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + ("## X-Credits: Data from ForeverDB.net (https://foreverdb.net): boss drops its players counted in Forever "
@@ -525,12 +525,20 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fd
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(fishing.items())]
     lines += ["\t},", "})", *schema.head("dungeon")]
     lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(dungeons.items())]
+    # (2026-12-11, data_implementation.md 2.1) the instances whose own loot lists each item
+    import achieved_item_use as item_use
+    uses = item_use.loot_item_use(dungeons)
+    print(f"Item uses (lootuse): {len(uses):,} items")
+    lines += ["\t},", "})", *schema.head("lootuse")]
+    lines += [f"\t\t[{k}] = {lua_string(v)}," for k, v in sorted(uses.items())]
     lines += ["\t},", "})", ""]
     (folder / "Data.lua").write_text("\n".join(lines), encoding="utf-8")
     tools = folder / "tools"
     tools.mkdir(exist_ok=True)
     shutil.copy2(__file__, tools / pathlib.Path(__file__).name)
     shutil.copy2(HERE / "achieved_schema.py", tools / "achieved_schema.py")
+    for extra in ("achieved_item_use.py", "achieved_build_data.py"):  # (2026-12-11: lootuse)
+        shutil.copy2(HERE / extra, tools / extra)
     shutil.copy2(HERE / "achieved_classicdb.py", tools / "achieved_classicdb.py")  # (2026-12-10: makes the input dump)
     if seen:  # GPL-3.0 7(b): ForeverDB's notices travel with the data
         sys.path.insert(0, str(HERE))  # (python -I leaves the script's folder out)

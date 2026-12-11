@@ -64,6 +64,7 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
   "questInfer": {quest: {objective: [spots]}} (QuestForever.lua qfInfer, 2026-12-11: where an objective that only names
           an NPC or a trainer happens, inferred from that one's spot; ForeverDB ranks it below every seen place and
           labels it inferred. The spots are questSeen's base-36 codes),
+  "rareByInst": {instance map: [npc]} (Rares.lua rareByInst, 2026-12-11: the rares inside each dungeon or raid),
   "counts": {table: records} (2026-12-11, data_implementation.md D0: every ForeverDB table read() reads, by TABLES;
           the watch's report compares them with the extract in use, so a table ForeverDB renames or drops shows),
   "missing": [tables read() expected but didn't find] (a warning, not a crash: older versions lack newer tables).
@@ -104,7 +105,8 @@ TABLES = {"meta": None, "qfQuests": None, "qfNpcNames": None, "npcs": None, "loo
           "petBeasts": None, "petFamilies": None, "gatherData": "kinds", "collMounts": None, "collPets": None,
           "collTitles": None, "qcGone": None, "specialQuests": "chains", "camp": None, "favor": "offers",
           "qdrop": None, "qfSeen": None, "qfPoi": None, "qxp": "q", "qobj": None, "profTrainers": "*",
-          "qfTwin": None, "qfItemSrc": None, "qfInfer": None}
+          "qfTwin": None, "qfItemSrc": None, "qfInfer": None,
+          "rareByInst": None}
 # ForeverDB's profession names -> skill lines (profTrainers)
 PROF_LINES = {"Alchemy": 171, "Blacksmithing": 164, "Enchanting": 333, "Engineering": 202, "Leatherworking": 165,
               "Tailoring": 197, "Herbalism": 182, "Mining": 186, "Skinning": 393, "Cooking": 185, "First Aid": 129,
@@ -227,6 +229,8 @@ def read(folder: pathlib.Path) -> dict:
             "turnins": turnins(folder), "profTrainers": prof_trainers(ns),
             "twins": {int(q): int(t) for q, t in (ns.qfTwin or {}).items() if num(str(q)) and num(str(t))},
             "questItemSrc": quest_item_sources(ns), "questInfer": quest_infer(ns),
+            "rareByInst": {int(m): sorted({int(n) for n in re.findall(r"\d+", str(v))})
+                           for m, v in (ns.rareByInst or {}).items() if num(str(m))},
             "counts": counts, "missing": missing}
 
 

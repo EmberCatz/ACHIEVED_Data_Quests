@@ -56,6 +56,8 @@ Writes data/fdb_forever.json: {"version", "build", "credit",
   "profTrainers": {skill line: [npc, ...]} (NPCs.lua profTrainers: profession trainers by profession name, turned into
           skill lines by PROF_LINES; 2026-12-11, data_implementation.md step 1: Herbalism and Skinning trainers, whose
           classic-db rows name no skill, and Forever's own trainers, which classic-db lacks),
+  "classTrainers": {class id: [npc, ...]} (NPCs.lua classTrainers by class name, CLASS_IDS; 2026-12-12, 2.9: the
+          Forever-own class trainers classic-db lacks),
   "twins": {quest: twin} (QuestForever.lua qfTwin: the same quest under another number, same title, level, giver,
           ender, masks and text; done under one is done under both. As ForeverDB lists it: some pairs one way only),
   "questItemSrc": {item: {"n<creature>" / "o<object>": share in %}} (QuestForever.lua qfItemSrc, 2026-12-11: items
@@ -106,7 +108,7 @@ TABLES = {"meta": None, "qfQuests": None, "qfNpcNames": None, "npcs": None, "loo
           "collTitles": None, "qcGone": None, "specialQuests": "chains", "camp": None, "favor": "offers",
           "qdrop": None, "qfSeen": None, "qfPoi": None, "qxp": "q", "qobj": None, "profTrainers": "*",
           "qfTwin": None, "qfItemSrc": None, "qfInfer": None,
-          "rareByInst": None}
+          "rareByInst": None, "classTrainers": "*"}
 # ForeverDB's profession names -> skill lines (profTrainers)
 PROF_LINES = {"Alchemy": 171, "Blacksmithing": 164, "Enchanting": 333, "Engineering": 202, "Leatherworking": 165,
               "Tailoring": 197, "Herbalism": 182, "Mining": 186, "Skinning": 393, "Cooking": 185, "First Aid": 129,
@@ -226,7 +228,7 @@ def read(folder: pathlib.Path) -> dict:
             "questXP": {int(q): int(x) for q, x in ((ns.qxp["q"] if ns.qxp is not None else None) or {}).items()
                         if num(str(q))},
             "questCounts": {int(q): str(v) for q, v in (ns.qobj or {}).items() if num(str(q))},
-            "turnins": turnins(folder), "profTrainers": prof_trainers(ns),
+            "turnins": turnins(folder), "profTrainers": prof_trainers(ns), "classTrainers": class_trainers(ns),
             "twins": {int(q): int(t) for q, t in (ns.qfTwin or {}).items() if num(str(q)) and num(str(t))},
             "questItemSrc": quest_item_sources(ns), "questInfer": quest_infer(ns),
             "rareByInst": {int(m): sorted({int(n) for n in re.findall(r"\d+", str(v))})
@@ -289,6 +291,26 @@ def quest_item_sources(ns) -> dict:
                 print(f"ForeverDB qfItemSrc[{item}]: unknown part {part!r}, left out", file=sys.stderr)
         if got:
             out[int(item)] = got
+    return out
+
+
+# (2026-12-12, data_implementation.md 2.9) ForeverDB's class names -> the game's class ids (UnitClass' third value)
+CLASS_IDS = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 3, "ROGUE": 4, "PRIEST": 5, "SHAMAN": 7, "MAGE": 8, "WARLOCK": 9,
+             "DRUID": 11}
+
+
+def class_trainers(ns) -> dict:
+    """NPCs.lua classTrainers = {WARRIOR = {npc, ...}, ...}: {class id: [npc]} (2026-12-12). A class name CLASS_IDS
+    doesn't know is left out with a warning."""
+    out = {}
+    for cls, npcs in (ns.classTrainers or {}).items():
+        cid = CLASS_IDS.get(str(cls))
+        if not cid:
+            print(f"ForeverDB classTrainers: unknown class {cls!r}, left out", file=sys.stderr)
+            continue
+        ids = sorted({int(n) for n in npcs.values() if isinstance(n, (int, float)) and n > 0})
+        if ids:
+            out[cid] = ids
     return out
 
 

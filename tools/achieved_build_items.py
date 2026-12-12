@@ -60,7 +60,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import achieved_build_loot as loot  # noqa: E402
 import achieved_schema as schema  # noqa: E402  (every domain's field list)
-from achieved_build_data import pack_ids  # noqa: E402
+from achieved_build_data import pack_ids, unpack_ids  # noqa: E402
 
 TABLES = ("creature_template", "creature_loot_template", "reference_loot_template", "item_template", "npc_vendor",
           "npc_vendor_template",
@@ -70,7 +70,11 @@ TABLES = ("creature_template", "creature_loot_template", "reference_loot_templat
           "game_event", "game_event_creature", "game_event_quest",
           # (2026-12-10, npcroam) patrol paths, spawns shared by several creatures, spawn pools
           "creature_movement", "creature_movement_template", "creature_spawn_entry", "pool_creature",
-          "pool_creature_template", "pool_template")
+          "pool_creature_template", "pool_template",
+          # (2026-12-11, data_implementation.md 2.7) what an item disenchants into; items quests send in the mail
+          "disenchant_loot_template", "mail_loot_template",
+          # (2026-12-12, 2.9) reputation for kills, on the Database's creature pages
+          "creature_onkill_reputation")
 TOP_N = 5
 SHARED = 10  # a reference used by more loot tables than this is a world-drop list, not one creature's loot
 # A drop's own zones (2026-11-19, the user's ask: Current Zone and zone mode listed every drop of a zone's creatures,
@@ -374,9 +378,68 @@ def drop_zones(creatures, zones_of: dict) -> set:
 
 
 ONLY_COUNT = [0]  # items with an `only` zone in the last build (printed)
+
+
+def mail_ways(data) -> dict:
+    """{item: {"mailq:<quest>", ...} or {"mail"}} from mail_loot_template (2026-12-11, 2.7): a mail template a quest
+    sends names that quest; one no quest sends is "mail"."""
+    if not (data.get("mail_loot_template") or ([],))[0]:  # (a dump without the table: no columns)
+        return {}
+    senders = {}
+    for r in rows_as_dicts(data["quest_template"]):
+        tpl = num(r.get("RewMailTemplateId") or 0)
+        if tpl:
+            senders.setdefault(tpl, set()).add(num(r["entry"]))
+    out = {}
+    for tpl, item, _chance, _group, minref, _maxcount in loot.numeric_rows(data["mail_loot_template"]):
+        if minref < 0 or item <= 0:
+            continue
+        codes = out.setdefault(item, set())
+        codes.update(f"mailq:{q}" for q in senders.get(tpl, ())) if tpl in senders else codes.add("mail")
+    return out
+
+
+def disenchant_records(data) -> tuple[dict, dict]:
+    """(2026-12-11, data_implementation.md 2.7) ({disenchant table: "item:chance:min:max,..."}, {item: table}).
+    Chances in hundredths of a percent (resolve's group rules: a group's 0 shares what's left); counts from the rows."""
+    rows = list(loot.numeric_rows(data["disenchant_loot_template"]))         if (data.get("disenchant_loot_template") or ([],))[0] else []
+    counts = {(e, i): (max(1, mr), max(1, mx, mr)) for e, i, _c, _g, mr, mx in rows if mr >= 0}
+    tables = {}
+    for entry, t in loot.resolve(rows).items():
+        parts = []
+        for item, chance in sorted(t["drops"].items(), key=lambda kv: (-kv[1], kv[0])):
+            lo, hi = counts.get((entry, item), (1, 1))
+            parts.append(f"{item}:{round(chance * 100)}:{lo}:{hi}")
+        if parts:
+            tables[entry] = ",".join(parts)
+    items = {}
+    for r in rows_as_dicts(data["item_template"]):
+        de = num(r.get("DisenchantID") or 0)
+        if de and de in tables:
+            items[num(r["entry"])] = de
+    return tables, items
+def suffix_records(client: dict | None) -> tuple[dict, dict, dict]:
+    """(2026-12-12, data_implementation.md 2.7) Random suffixes from Forever's client (achieved_dbcache.random_suffixes,
+    in forever_client_items.json's "suffixes"): ({pool: list ids as an IdSet body}, {list: "name|stats|de"},
+    {item: pool}). Items with the same lists share a pool, numbered by the lowest item id that has it (stable while
+    that item keeps its lists). stats = "stat:share,..." (the share of the item's stat budget, in 1/10000)."""
+    s = (client or {}).get("suffixes") or {}
+    pools_of = {int(i): tuple(v) for i, v in (s.get("pools") or {}).items()}
+    key_of = {}
+    for item in sorted(pools_of):
+        key_of.setdefault(pools_of[item], item)
+    pools = {key: pack_ids(lists)[2:] for lists, key in key_of.items()}
+    lists = {}
+    for lid, e in (s.get("lists") or {}).items():
+        stats = ",".join(f"{st}:{share}" for st, share in e.get("stats") or ())
+        lists[int(lid)] = "|".join((e["name"].replace("|", "/"), stats, (e.get("de") or "").replace("|", "/"))).rstrip("|")
+    return pools, lists, {item: key_of[p] for item, p in pools_of.items()}
+
+
 # itemsrc's `ways` (2026-12-09): the closed set of codes achieved_att_read.way_of writes; anything else stays out, so
 # no free text can ride along into a shipped file
-WAY_CODE = re.compile(r"^(?:bm|promo:[A-Z0-9_?]+|mail:[A-Z0-9_]+|event:[A-Z0-9_]+|reward:\d+)$")
+# (2026-12-11, 2.7) classic-db's mailed items: "mailq:<quest>" (the quest that sends it), "mail" (another sender)
+WAY_CODE = re.compile(r"^(?:bm|promo:[A-Z0-9_?]+|mail:[A-Z0-9_]+|event:[A-Z0-9_]+|reward:\d+|mailq:\d+|mail)$")
 # collect's `past` (2026-12-09): the codes made from ATT's Classic data (achieved_att_classic.py), nothing else
 PAST_CODE = re.compile(r"^(?:nyi|removed:\d+\.\d+\.\d+|added:\d+\.\d+\.\d+)$")
 ATT_CLASSIC = HERE / "data" / "att_classic.json"
@@ -420,6 +483,11 @@ def only_zone(creatures, zones_of: dict, att_places: dict) -> int | None:
     return next(iter(found)) if found else None
 
 
+# (2026-12-12, data_implementation.md 2.9) {object: {item: chance}}: every object's items, kept by source_records before
+# itemsrc keeps only each item's TOP_N objects (achieved_npc_use.object_use)
+OBJECT_ITEMS = {}
+
+
 def source_records(data, att: dict | None = None, fdb: dict | None = None, factions: dict | None = None,
                    client: dict | None = None, wiki: dict | None = None) -> dict:
     gear = loot.gear_ids(data)  # (the rows classic-db lists wrongly: achieved_build_loot.plausible)
@@ -436,6 +504,7 @@ def source_records(data, att: dict | None = None, fdb: dict | None = None, facti
                 ref_users[ref] = ref_users.get(ref, 0) + 1
 
     src = {}
+    OBJECT_ITEMS.clear()
 
     def entry(item):
         return src.setdefault(item, {"drops": {}, "objects": {}, "vendors": set(), "quests": set(), "containers": set(),
@@ -493,6 +562,10 @@ def source_records(data, att: dict | None = None, fdb: dict | None = None, facti
     # codes only, the addon words them (achieved_att_read.way_of)
     for item, codes in (att or {}).get("ways", {}).items():
         entry(int(item))["ways"].update(c for c in codes if WAY_CODE.match(c))
+    # (2026-12-11, data_implementation.md 2.7) items sent in the mail: by a quest (quest_template.RewMailTemplateId),
+    # else by something classic-db doesn't name here (events, scripts)
+    for item, codes in mail_ways(data).items():
+        entry(item)["ways"].update(c for c in codes if WAY_CODE.match(c))
     # drops without a chance (PLAN.md item 6): ATT's creatures' items, ForeverDB's bosses' items its players saw drop
     # but didn't count; only where no chance is known for that creature
     for table in ((att or {}).get("drops") or {}, (fdb or {}).get("seenBy") or {}):
@@ -543,6 +616,9 @@ def source_records(data, att: dict | None = None, fdb: dict | None = None, facti
         if e:
             DROPPERS.update(k for k, _ in sorted(e["drops"].items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_N])
     for item, e in src.items():
+        for obj, c in e["objects"].items():  # (2026-12-12, 2.9: what each object holds, all of it, for objuse)
+            OBJECT_ITEMS.setdefault(obj, {})[item] = c
+
         def top(d):
             best = sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_N]
             return loot.pack_values({k: loot.thousandths(v * 100) for k, v in best})
@@ -1528,6 +1604,26 @@ def trainspell_records(data, crafts: set) -> dict:
     return out
 
 
+def forever_class_trainers(trainspells: dict, fdb: dict | None) -> int:
+    """ForeverDB's classTrainers (Forever's own, which classic-db's npc_trainer lacks) as trainers of every class spell
+    of their class (`trainspell` records of kind "class"), in place. Returns how many trainers were new."""
+    width = schema.width("trainspell")
+    new = set()
+    by_class = {int(c): {int(n) for n in npcs} for c, npcs in ((fdb or {}).get("classTrainers") or {}).items()}
+    for sid, rec in trainspells.items():
+        f = (rec.split("|") + [""] * width)[:width]
+        cls = int(f[1]) if f[0] == "class" and f[1].isdigit() else 0
+        if cls not in by_class:
+            continue
+        have = set(unpack_ids("1:" + f[6])) if f[6] else set()
+        add = by_class[cls] - have
+        if add:
+            new |= add
+            f[6] = pack_ids(have | add)[2:]
+            trainspells[sid] = "|".join(f).rstrip("|")
+    return len(new)
+
+
 # World events and holidays (2026-11-25, the user's ask: an Events category in Current Zone and the mini list, each
 # event with its quests, vendors and drops, kept out of the zone's other lists). classic-db's game_event entries,
 # grouped into the events a player knows (its several Darkmoon Faire, Scourge Invasion, AQ War Effort ... entries are
@@ -2157,6 +2253,22 @@ def focus_ids(build: str) -> dict:
     return out
 
 
+def item_names(data, client: dict | None) -> tuple[dict, dict]:
+    """(2026-12-11, data_implementation.md 2.2) ({item: English name}, {item: German name where it differs}): the
+    client's item table with hotfixes (forever_client_items.json: name, de), else classic-db's item_template name.
+    Placeholder and test names stay: the search's own filter decides what to show."""
+    en, de = {}, {}
+    for r in rows_as_dicts(data["item_template"]):
+        if r.get("name"):
+            en[num(r["entry"])] = str(r["name"]).replace("|", "/")
+    for iid, c in ((client or {}).get("items") or {}).items():
+        if c.get("name"):
+            en[int(iid)] = str(c["name"]).replace("|", "/")
+        if c.get("de"):
+            de[int(iid)] = str(c["de"]).replace("|", "/")
+    return en, de
+
+
 def recipe_yield(f: dict) -> str:
     """ForeverDB's count of a recipe as the `yield` field: "" for one, "3", or "2-4" when it makes a random count
     (fewest and most given; count is then their average). 2026-12-11."""
@@ -2529,6 +2641,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     print(f"Weapon masters: {len(weapons)}")
     grimoires = grimoire_records(data)
     trainspells = trainspell_records(data, {int(k) for k in recipes} | {int(k) for k in cooking})
+    # (2026-12-12, 2.9) Forever's own class trainers (ForeverDB's classTrainers) teach their class's spells too
+    print(f"Forever's class trainers joined to trainspell: {forever_class_trainers(trainspells, fdb)} trainers")
     print(f"Grimoires: {len(grimoires)}, trainer spells (not recipes or weapon skills): {len(trainspells)}")
     events = event_records(data)
     print(f"Events: {len(events)}")
@@ -2609,7 +2723,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            + (", AllTheThings contributors" if att else "") + (", ForeverDB.net players" if fdb else "") + ")\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price, itemuse\n"
+        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price, itemuse, iname, inamede, disenchant, suffixpool, suffix, npcuse, objuse, cname\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att.get('commit', '?')} (vendors and "
@@ -2624,7 +2738,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         + (f"## X-Credits-Wiki: Data from {wiki_of.CREDIT}: creatures' drops, vendors' goods, items that start quests "
            "and where Forever's creatures stand, where the other sources had none (CC BY-SA 4.0, see WIKI-NOTICE.txt)\n"
            if wiki else "")
-        + "\nData.lua\n", encoding="utf-8")
+        + "\nData.lua\nNames_deDE.lua\n", encoding="utf-8")
     q = loot.lua_string
     lines = ["-- Generated by tools/achieved_build_items.py from CMaNGOS classic-db"
              + (f" and Forever's server values (client {snap_build}, data/forever_items.json)" if snap_build else ""),
@@ -2634,6 +2748,26 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         lines.append(notice_line(fdb))
     if wiki:
         lines.append(f"-- Data from {wiki_of.CREDIT}, CC BY-SA 4.0 (WIKI-NOTICE.txt): what the other sources left empty.")
+    # (2026-12-11, 2.7) gear's last field `de`: the disenchant table, once every overlay above is done
+    disenchant, de_of = disenchant_records(data)
+    width = schema.width("gear")
+    for iid, de in de_of.items():
+        if iid in gear:
+            f = (gear[iid].split("|") + [""] * width)[:width]
+            f[schema.index("gear", "de")] = str(de)
+            gear[iid] = "|".join(f)
+    # (2026-12-12, 2.7) gear's last field `rand`: the random suffixes it can roll (a `suffixpool` record)
+    suffix_pools, suffixes, pool_of = suffix_records(client)
+    for iid, key in pool_of.items():
+        if iid in gear:
+            f = (gear[iid].split("|") + [""] * width)[:width]
+            f[schema.index("gear", "rand")] = str(key)
+            gear[iid] = "|".join(f)
+    print(f"Random suffixes: {len(suffixes)} lists in {len(suffix_pools)} pools, "
+          f"{sum(1 for i in pool_of if i in gear):,} of {len(pool_of):,} items in gear")
+    for iid, rec in gear.items():  # (no trailing empty fields: the overlays pad records to the full width)
+        gear[iid] = rec.rstrip("|")
+    print(f"Disenchanting: {len(disenchant)} tables, {sum(1 for i in de_of if i in gear):,} gear items")
     lines += schema.head("gear")
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(gear.items())]
     lines += ["\t},", "})", *schema.head("itemsrc")]
@@ -2727,9 +2861,43 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     import achieved_item_use as item_use
     uses = item_use.item_use(recipes, cooking, camp, crates, sources)
     print(f"Item uses (itemuse): {len(uses):,} items")
+    lines += ["\t},", "})", *schema.head("disenchant")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(disenchant.items())]
+    # (2026-12-12, data_implementation.md 2.9) the Database's creature and object pages: what each sells, holds, gives
+    import achieved_npc_use as npc_use
+    trains = npc_use.class_trainers(data, fdb)
+    npcuse = npc_use.npc_use(sources, npc_use.kill_reputation(data), trains)
+    objuse = npc_use.object_use(OBJECT_ITEMS)
+    cnames = npc_use.creature_names(data, places, json.loads(CREATURES.read_text(encoding="utf-8"))
+                                    if forever and CREATURES.exists() else None)
+    print(f"Creature and object uses: npcuse {len(npcuse):,} creatures ({sum(1 for v in trains.values() if v):,} class "
+          f"trainers), objuse {len(objuse):,} objects, cname {len(cnames):,} names npcpos lacks")
+    lines += ["\t},", "})", *schema.head("npcuse")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(npcuse.items())]
+    lines += ["\t},", "})", *schema.head("objuse")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(objuse.items())]
+    lines += ["\t},", "})", *schema.head("cname")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(cnames.items())]
+    lines += ["\t},", "})", *schema.head("suffixpool")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(suffix_pools.items())]
+    lines += ["\t},", "})", *schema.head("suffix")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(suffixes.items())]
     lines += ["\t},", "})", *schema.head("itemuse")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(uses.items())]
+    # (2026-12-11, data_implementation.md 2.2) names for the search: English here, German in Names_deDE.lua
+    names, german = item_names(data, client)
+    print(f"Item names: {len(names):,} English, {len(german):,} German where it differs")
+    lines += ["\t},", "})", *schema.head("iname")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(names.items())]
     lines += ["\t},", "})", ""]
+    de = ["-- Generated by tools/achieved_build_items.py: German item names from the game client's own item table",
+          "-- (ItemSparse in deDE, wago.tools; Blizzard's game data), where they differ from the English ones, for ACHIEVED's",
+          "-- search. Only a German ACHIEVED (its language setting, else the client's) keeps them; others stop here.",
+          'local lang = ACHIEVED and ACHIEVED.Locale and ACHIEVED:Locale() or GetLocale()',
+          'if lang ~= "deDE" then return end', *schema.head("inamede")]
+    de += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(german.items())]
+    de += ["\t},", "})", ""]
+    (folder / "Names_deDE.lua").write_text("\n".join(de), encoding="utf-8")
     if api_counts:
         import achieved_fdbapi_merge as fm
         lines.insert(2, f"-- {fm.CREDIT}: gear rows from its API (build {fdbapi['build']}), {api_counts}.")
@@ -2742,7 +2910,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
                    CREATURES if forever else HERE / "-", HOWTO, HERE / "achieved_howto.py",
                    HERE / "achieved_classicdb.py",  # (2026-12-10: makes the input dump)
                    HERE / "achieved_terrain.py",  # (2026-12-10: the zone of a spot on a zone border)
-                   HERE / "achieved_item_use.py"):  # (2026-12-11: itemuse)
+                   HERE / "achieved_item_use.py",  # (2026-12-11: itemuse)
+                   HERE / "achieved_npc_use.py"):  # (2026-12-12: npcuse, objuse, cname)
         if script.exists():
             shutil.copy2(script, tools / script.name)
     if forever:

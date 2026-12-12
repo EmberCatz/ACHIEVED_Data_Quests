@@ -55,6 +55,8 @@ mode counts only the professions you learned.
 
 Since 2026-12-11 `qitemuse` turns the quests round per item (`tools/achieved_item_use.py`): the quests that need it, the quests it starts and the quest items made from it (3,046 items, about 0.06 MB).
 
+Since 2026-12-12 `qnpcuse` and `qobjuse` turn the quests round per creature and per game object (`tools/achieved_npc_use.py`): the quests it gives, takes, or asks you to kill or use (2,863 creatures, 385 objects). The quest's last two fields, `exclusive` and `together`, are classic-db's ExclusiveGroup: the other quests doing it closes, and the others needed with it before the group's next quest (360 quests).
+
 Since 2026-12-09 `qitem` says how a quest's item comes about: what it is made from, the creatures it summons, the
 objects it is used at and the creatures it is used on. Classic's facts come from classic-db's item spells
 (`spell_template`: create item with its reagents, summons, events whose script (`dbscripts_on_event`) summons a

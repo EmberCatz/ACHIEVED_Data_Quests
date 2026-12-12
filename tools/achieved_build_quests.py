@@ -117,6 +117,19 @@ def add_infer(quests: dict, fdb: dict | None) -> int:
     return n
 
 
+def add_exclusive(quests: dict, data) -> int:
+    """(2026-12-12, data_implementation.md 2.9) classic-db's ExclusiveGroup as the quest's `exclusive` (the others
+    doing it closes) and `together` (the others needed with it), achieved_npc_use.exclusive. Returns how many."""
+    import achieved_npc_use as npc_use
+    n = 0
+    for q, (excl, together) in npc_use.exclusive(data, quests).items():
+        f = facts.unpack(quests[q])
+        f["exclusive"], f["together"] = excl, together
+        quests[q] = facts.pack(f)
+        n += 1
+    return n
+
+
 def add_twins(quests: dict, fdb: dict | None) -> list:
     """(2026-12-11, data_implementation.md step 2) ForeverDB's qfTwin as the quest's `twin`, both ways ("done under one
     is done under both"; it lists some pairs one way only, 5882 -> 4103). Only pairs whose two quests we have; a quest
@@ -559,6 +572,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     if wiki_json:
         print(f"warcraft.wiki.gg: {len(wiki_ids)} quests filled in, {len(wiki_npcs)} people brought in")
     twins = add_twins(quests, fdb_json)
+    print(f"Exclusive quest groups (classic-db's ExclusiveGroup): {add_exclusive(quests, data)} quests")
     print(f"Guessed objective places (ForeverDB's qfInfer): {add_infer(quests, fdb_json)} quests")
     print(f"Quest twins (ForeverDB's qfTwin, both ways): {len(twins)}")
     api_ids, api_cleared = [], 0
@@ -640,7 +654,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            "## Author: EmberCatz (data: CMaNGOS classic-db contributors)\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook, qitem, qitemuse\n"
+        "## X-ACHIEVED-Data: quest, qnpc, qobject, qchain, qbook, qitem, qitemuse, qnpcuse, qobjuse\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att_commit} (MIT, see ATT-LICENSE.txt)\n"
@@ -708,6 +722,14 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += schema.head("qitemuse")
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(uses.items())]
     lines += ["\t},", "})"]
+    # (2026-12-12, data_implementation.md 2.9) what each creature and object is to the quests: gives, takes, a target
+    import achieved_npc_use as npc_use
+    npc_uses, obj_uses = npc_use.quest_npc_use(quests)
+    print(f"Creature and object uses (qnpcuse, qobjuse): {len(npc_uses):,} creatures, {len(obj_uses):,} objects")
+    for domain, table in (("qnpcuse", npc_uses), ("qobjuse", obj_uses)):
+        lines += schema.head(domain)
+        lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(table.items())]
+        lines += ["\t},", "})"]
     for domain, names, at in (("qnpc", npc_names, npc_at), ("qobject", obj_names, obj_at)):
         lines += schema.head(domain)
         extra = npc_display if domain == "qnpc" else {}
@@ -727,7 +749,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
                    HERE / "achieved_quest_mech.py", HERE / "achieved_schema.py",
                    HERE / "achieved_classicdb.py",  # (2026-12-10: makes the input dump)
                    HERE / "achieved_terrain.py", HERE / "achieved_build_items.py",  # (zones on a border)
-                   HERE / "achieved_item_use.py", HERE / "achieved_build_data.py"):  # (2026-12-11: qitemuse)
+                   HERE / "achieved_item_use.py", HERE / "achieved_build_data.py",  # (2026-12-11: qitemuse)
+                   HERE / "achieved_npc_use.py"):  # (2026-12-12: qnpcuse, qobjuse, exclusive groups)
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)

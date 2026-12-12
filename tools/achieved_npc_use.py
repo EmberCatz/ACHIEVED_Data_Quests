@@ -161,20 +161,21 @@ def check() -> None:  # the schema names every field these write
         assert [f.split(":")[0] for f in schema.fields(d)] == list(names), d
 
 
-def creature_names(data, npcpos: dict, forever: dict | None) -> dict:
+def creature_names(data, npcpos: dict, forever: dict | None, not_real=None) -> dict:
     """{creature: name} for every creature `npcpos` doesn't name (Data_Items' `cname`): classic-db's creature_template,
-    then the client's creature cache (data/forever_creatures.json: Forever's creatures met in game)."""
+    then the client's creature cache (data/forever_creatures.json: Forever's creatures met in game). not_real: a
+    pattern of developers' test and retired names to leave out (achieved_build_items.NOT_REAL)."""
     have = {int(k) for k, rec in npcpos.items() if fields("npcpos", rec).get("name")}
     cols, rows = data["creature_template"]
     ei, ni = cols.index("Entry"), cols.index("Name")
     out = {}
     for r in rows:
         e, n = num(r[ei]), str(r[ni] or "").strip()
-        if e not in have and n:
+        if e not in have and n and not (not_real and not_real.search(n)):
             out[e] = n.replace("|", "/")
     for k, v in ((forever or {}).get("creatures") or {}).items():
         name = v[0] if isinstance(v, list) and v else ""
-        if int(k) not in have and int(k) not in out and name:
+        if int(k) not in have and int(k) not in out and name and not (not_real and not_real.search(str(name))):
             out[int(k)] = str(name).replace("|", "/")
     return out
 

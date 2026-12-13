@@ -1606,10 +1606,16 @@ def trainspell_records(data, crafts: set) -> dict:
 
 def forever_class_trainers(trainspells: dict, fdb: dict | None) -> int:
     """ForeverDB's classTrainers (Forever's own, which classic-db's npc_trainer lacks) as trainers of every class spell
-    of their class (`trainspell` records of kind "class"), in place. Returns how many trainers were new."""
+    of their class (`trainspell` records of kind "class"), in place. Only trainers classic-db lists for no spell at all:
+    its own trainers keep the spells it gives them (a Classic trainer ForeverDB names may not teach every rank). Returns
+    how many trainers were new."""
     width = schema.width("trainspell")
     new = set()
-    by_class = {int(c): {int(n) for n in npcs} for c, npcs in ((fdb or {}).get("classTrainers") or {}).items()}
+    known = set()
+    for rec in trainspells.values():
+        body = (rec.split("|") + [""] * width)[6]
+        known |= set(unpack_ids("1:" + body)) if body else set()
+    by_class = {int(c): {int(n) for n in npcs} - known for c, npcs in ((fdb or {}).get("classTrainers") or {}).items()}
     for sid, rec in trainspells.items():
         f = (rec.split("|") + [""] * width)[:width]
         cls = int(f[1]) if f[0] == "class" and f[1].isdigit() else 0
@@ -2723,7 +2729,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            + (", AllTheThings contributors" if att else "") + (", ForeverDB.net players" if fdb else "") + ")\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price, itemuse, iname, inamede, disenchant, suffixpool, suffix, npcuse, objuse, cname\n"
+        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price, itemuse, iname, inamede, disenchant, suffixpool, suffix, npcuse, objuse, cname, repkill\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att.get('commit', '?')} (vendors and "
@@ -2866,10 +2872,12 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     # (2026-12-12, data_implementation.md 2.9) the Database's creature and object pages: what each sells, holds, gives
     import achieved_npc_use as npc_use
     trains = npc_use.class_trainers(data, fdb)
-    npcuse = npc_use.npc_use(sources, npc_use.kill_reputation(data), trains)
+    killrep = npc_use.kill_reputation(data)
+    npcuse = npc_use.npc_use(sources, killrep, trains)
+    repkill = npc_use.faction_kills(killrep)
     objuse = npc_use.object_use(OBJECT_ITEMS)
     cnames = npc_use.creature_names(data, places, json.loads(CREATURES.read_text(encoding="utf-8"))
-                                    if forever and CREATURES.exists() else None)
+                                    if forever and CREATURES.exists() else None, NOT_REAL)
     print(f"Creature and object uses: npcuse {len(npcuse):,} creatures ({sum(1 for v in trains.values() if v):,} class "
           f"trainers), objuse {len(objuse):,} objects, cname {len(cnames):,} names npcpos lacks")
     lines += ["\t},", "})", *schema.head("npcuse")]
@@ -2878,6 +2886,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(objuse.items())]
     lines += ["\t},", "})", *schema.head("cname")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(cnames.items())]
+    lines += ["\t},", "})", *schema.head("repkill")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(repkill.items())]
     lines += ["\t},", "})", *schema.head("suffixpool")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(suffix_pools.items())]
     lines += ["\t},", "})", *schema.head("suffix")]

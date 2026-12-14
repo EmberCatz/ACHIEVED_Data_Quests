@@ -126,7 +126,11 @@ DOMAINS: dict[str, tuple[str, ...]] = {
               "infer:s",
               # (2026-12-12, 2.9) classic-db's ExclusiveGroup: the other quests doing this one closes (a positive
               # group), the others needed with it before the group's next quest (a negative one); IdSet bodies
-              "exclusive:s", "together:s"),
+              "exclusive:s", "together:s",
+              # (2026-12-14, the user's ask; achieved_quest_crumbs.py) a breadcrumb: the quests it leads to ("id,id"), it
+              # can't be taken once one of them is; why not to skip this one ("i<item>" / "s<spell>" only it gives,
+              # "q<quest>" that Classic's data says needs it); the quest you must be on to take this one
+              "crumb:s", "keep:s", "during:n"),
     # (2026-11-22) Library Books: the book item that starts the quest, the zones it is found in, how many books a
     # milestone quest needs, its side
     "qbook": ("item:n", "zones:s", "need:n", "side:s"),

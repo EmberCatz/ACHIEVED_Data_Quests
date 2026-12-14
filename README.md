@@ -57,6 +57,8 @@ Since 2026-12-11 `qitemuse` turns the quests round per item (`tools/achieved_ite
 
 Since 2026-12-12 `qnpcuse` and `qobjuse` turn the quests round per creature and per game object (`tools/achieved_npc_use.py`): the quests it gives, takes, or asks you to kill or use (2,863 creatures, 385 objects). The quest's last two fields, `exclusive` and `together`, are classic-db's ExclusiveGroup: the other quests doing it closes, and the others needed with it before the group's next quest (360 quests).
 
+Since 2026-12-14 the last three `quest` fields are `crumb` (a breadcrumb quest: the quests it leads to; 233 quests, from classic-db's BreadcrumbForQuestId and AllTheThings' `isBreadcrumb`), `keep` (why not to skip it: an item or spell only it gives, or a quest that needs it in classic-db) and `during` (the quest you must be on to take this one, classic-db's negative PrevQuestId; 45 quests), made by `tools/achieved_quest_crumbs.py`. The same day class quests without a class took AllTheThings' (213), and "any one of" prerequisites became `preSingle`.
+
 Since 2026-12-09 `qitem` says how a quest's item comes about: what it is made from, the creatures it summons, the
 objects it is used at and the creatures it is used on. Classic's facts come from classic-db's item spells
 (`spell_template`: create item with its reagents, summons, events whose script (`dbscripts_on_event`) summons a

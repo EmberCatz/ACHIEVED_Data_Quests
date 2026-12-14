@@ -37,13 +37,15 @@ import achieved_build_loot as loot  # noqa: E402
 import achieved_schema as schema  # noqa: E402  (every domain's field list)
 import achieved_quest_facts as facts  # noqa: E402  (what a quest asks for, gives, where; Forever's corrections)
 import achieved_quest_mech as mech_of  # noqa: E402  (how a quest's items come about: qitem)
+import achieved_quest_crumbs as crumbs_of  # noqa: E402  (breadcrumbs, quests tied to another one)
 import achieved_wiki_apply as wiki_of  # noqa: E402  (warcraft.wiki.gg's facts, CC BY-SA 4.0: the last source)
 import achieved_build_items as items  # noqa: E402  (zones: rectangles, the client's terrain, spot hints)
 
 TABLES = ("quest_template", "creature_questrelation", "creature_involvedrelation", "gameobject_questrelation",
           "gameobject_involvedrelation", "item_template", "creature_template", "gameobject_template", "creature",
           "gameobject", "gameobject_loot_template",
-          "spell_template", "dbscripts_on_event", "item_required_target")  # (the last three: achieved_quest_mech.py)
+          "spell_template", "dbscripts_on_event", "item_required_target",  # (the last three: achieved_quest_mech.py)
+          *(t for t in crumbs_of.TABLES if t != "gameobject_loot_template"))  # (2026-12-14: what only one quest gives)
 FIELDS = schema.fields("quest")  # achieved_schema.py
 
 
@@ -326,13 +328,16 @@ def att_quests(att: dict, titles: dict, classic: set, silent: set, areas: dict,
             continue
         givers = q.get("giver") or []
         pre = q.get("pre") or []
+        single = []
         if q.get("preNum") and q["preNum"] < len(pre):
-            pre = []
+            # (2026-12-14) any one of them opens it: preSingle (Shen'dar Village's quests after either welcome); "any 10
+            # of 28" (the library's milestones) is neither
+            pre, single = [], pre if q["preNum"] == 1 else []
         # (2026-12-09) a quest no one gives that an item starts (ATT's qs / provider): startItems, so the panel shows the
         # item, who drops it and how that creature comes about (qitem)
         start_item = str(q["item"]) if q.get("item") and not givers else ""
         fields = [text(title), str(q.get("level") or ""), "", str(zone), str(ATT_RACES.get(q.get("races"), "")), "", "", "",
-                  "", ids(pre), ids(givers), "", start_item]
+                  ids(single), ids(pre), ids(givers), "", start_item]
         while fields and fields[-1] == "":
             fields.pop()
         out[qid] = "|".join(fields)
@@ -494,6 +499,35 @@ def fdb_fill(quests: dict, fdb: dict, classic: set) -> tuple[list, dict, dict]:
     return sorted(touched), npc_names, obj_names
 
 
+def newer_titles(titles: dict, silent: set, att: dict, fdb: dict | None) -> dict:
+    """(2026-12-14) ForeverDB's titles for quests newer than the last /achieved probe quests (neither answered nor
+    silent), if ATT has them with a giver and SEEN_ENOUGH players met them. Not the ones you hand in again and again
+    (ATT's `again`): the game never flags those done, so a list with them can't reach 100 %."""
+    out = {}
+    for key, d in ((fdb or {}).get("quests") or {}).items():
+        a = (att.get("quests") or {}).get(key)
+        if (key not in titles and int(key) not in silent and a and a.get("giver") and not a.get("again")
+                and num(d.get("seen")) >= facts.SEEN_ENOUGH and d.get("title")):
+            out[key] = d["title"]
+    return out
+
+
+CLASS_BIT = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 4, "ROGUE": 8, "PRIEST": 16, "SHAMAN": 64, "MAGE": 128,
+             "WARLOCK": 256, "DRUID": 1024}
+
+
+def add_classes(quests: dict, att: dict | None) -> int:
+    """(2026-12-14) the class ATT gives a quest to (its `cat` "class:WARLOCK", one class only) where the record has none:
+    Forever's own class quests had no class, so Character mode listed and counted them for everyone. Returns how many."""
+    n = 0
+    for q, rec in quests.items():
+        bit = CLASS_BIT.get((((att or {}).get("quests") or {}).get(str(q), {}).get("cat") or "").removeprefix("class:"))
+        if bit and not facts.unpack(rec)["classes"]:
+            quests[q] = with_fields(rec, classes=str(bit))
+            n += 1
+    return n
+
+
 def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", forever: pathlib.Path | None = None,
           att: pathlib.Path | None = None, build_id: str = "1.60.1.70959", fdb: pathlib.Path | None = None,
           fdbapi: dict | None = None, wiki: pathlib.Path | None = None) -> dict:
@@ -522,7 +556,11 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         maps = ({q.get("map") for q in aq} | {c[2] for q in aq for c in q.get("coords") or [] if len(c) > 2}
                 | {m for q in aq for m in q.get("maps") or []}
                 | {c[2] for q in aq for c in q.get("giverAt") or [] if len(c) > 2})
-        extra, extra_names = att_quests(att_data, titles, set(quests), set(silent), map_areas(maps, build_id),
+        newer = newer_titles(titles, set(silent), att_data,
+                             json.loads(fdb.read_text(encoding="utf-8")) if fdb and fdb.exists() else None)
+        if newer:
+            print(f"Quests newer than the last probe, titles from ForeverDB: {', '.join(sorted(newer))}")
+        extra, extra_names = att_quests(att_data, {**newer, **titles}, set(quests), set(silent), map_areas(maps, build_id),
                                         instance_areas({q["inst"] for q in aq if q.get("inst")}, build_id))
         quests.update(extra)
         for npc, n in extra_names.items():
@@ -571,6 +609,11 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         npc_names.setdefault(npc, text(n))
     if wiki_json:
         print(f"warcraft.wiki.gg: {len(wiki_ids)} quests filled in, {len(wiki_npcs)} people brought in")
+    # (2026-12-14) breadcrumbs and quests tied to another one (achieved_quest_crumbs.py)
+    tied = crumbs_of.apply(quests, template, att_json, lambda t: rows(data, t))
+    print(f"Breadcrumbs: {len(tied['crumbs'])}, quests only while on another: {len(tied['during'])}, "
+          f"not to be skipped: {len(tied['keep'])}")
+    print(f"Class quests that had no class (ATT's): {add_classes(quests, att_json)}")
     twins = add_twins(quests, fdb_json)
     print(f"Exclusive quest groups (classic-db's ExclusiveGroup): {add_exclusive(quests, data)} quests")
     print(f"Guessed objective places (ForeverDB's qfInfer): {add_infer(quests, fdb_json)} quests")
@@ -685,7 +728,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
     credited = sorted(set(fdb_ids) | set(api_ids))
-    if silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids or twins:
+    if (silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids
+            or twins or tied["crumbs"] or tied["during"]):
         from achieved_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
@@ -698,6 +742,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\twiki = {q(pack_ids(wiki_ids))},")
         if twins:  # (2026-12-11) the quests with a twin (ns.QuestTwin reads only these)
             lines.append(f"\t\ttwins = {q(pack_ids(twins))},")
+        for key in ("crumbs", "during"):  # (2026-12-14; ns.QuestSkipped reads only these)
+            if tied[key]:
+                lines.append(f"\t\t{key} = {q(pack_ids(tied[key]))},")
         if unoffered:
             lines.append(f"\t\tunoffered = {q(pack_ids(unoffered))},")
         # (2026-11-29) Classic quests Forever changed; quests with players' XP; quests with spots players saw in Forever
@@ -750,6 +797,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
                    HERE / "achieved_classicdb.py",  # (2026-12-10: makes the input dump)
                    HERE / "achieved_terrain.py", HERE / "achieved_build_items.py",  # (zones on a border)
                    HERE / "achieved_item_use.py", HERE / "achieved_build_data.py",  # (2026-12-11: qitemuse)
+                   HERE / "achieved_quest_crumbs.py",  # (2026-12-14)
                    HERE / "achieved_npc_use.py"):  # (2026-12-12: qnpcuse, qobjuse, exclusive groups)
         shutil.copy2(script, tools / script.name)
     if silent:

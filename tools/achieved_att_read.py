@@ -299,6 +299,12 @@ def walk(lua, roots) -> dict:
         rec["giver"] = sorted(set(rec["giver"]) | set(own or ids(r["sideqg"])))
         if num(node["sourceQuestNumRequired"]):  # "any N of" the list: kept apart (our preGroup means all of them)
             rec["preNum"] = num(node["sourceQuestNumRequired"])
+        # (2026-12-14) a breadcrumb: it only leads to the quests that name it as their source, and goes once one is taken;
+        # and a quest you can hand in again and again (the game never flags it done)
+        if node["isBreadcrumb"] is True:
+            rec["crumb"] = True
+        if any(node[k] is True for k in ("repeatable", "isDaily", "isWeekly", "isMonthly", "isYearly")):
+            rec["again"] = True
         rec["coords"] += [c for c in coords(node) if c not in rec["coords"]]
         if r["sidecoord"] is not None:  # the Alliance's and the Horde's givers' places (aqd / hqd), as "giverAt"
             at = [[round(float(c[1]), 1), round(float(c[2]), 1), num(c[3])] for c in r["sidecoord"].values()

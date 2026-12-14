@@ -2587,7 +2587,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
         print(f"ForeverDB's item facts: {FDB_SOURCE_COUNTS}")
     if wiki:
         print(f"warcraft.wiki.gg's item facts: {WIKI_COUNTS}")
-    snap_build, client = None, None
+    snap_build, client, leftover = None, None, set()
     if forever:
         import json
         snap = json.loads(forever.read_text(encoding="utf-8"))
@@ -2612,6 +2612,16 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
                 f[15] = names[iid].replace("|", "/")
                 gear[iid] = "|".join(f)
         unob = set(unobtainable_ids(data)) | set(extra) | named_unobtainable(gear, client)
+        # (2026-12-14, the user's ask) Season of Discovery's items nothing in Forever uses (achieved_leftovers.py)
+        if client:
+            import achieved_leftovers as left_of
+            leftover = left_of.leftovers(forever.parent, client, classic_set, sources, att, fdb, wiki,
+                                         HERE.parent / "ACHIEVED_Data_Quests" / "Data.lua")
+            old = sorted(leftover & set(gear))
+            if old:
+                classic["leftover"] = pack_ids(old)
+                unob |= set(old)
+            print(f"Season of Discovery's leftovers: {len(leftover):,} items, {len(old)} of them gear")
         classic["unobtainable"] = pack_ids(sorted(unob))
         snap_build = snap.get("build", "?")
     api_counts = None
@@ -2896,6 +2906,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(uses.items())]
     # (2026-12-11, data_implementation.md 2.2) names for the search: English here, German in Names_deDE.lua
     names, german = item_names(data, client)
+    names, german = ({i: n for i, n in d.items() if i not in leftover} for d in (names, german))
     print(f"Item names: {len(names):,} English, {len(german):,} German where it differs")
     lines += ["\t},", "})", *schema.head("iname")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(names.items())]
@@ -2921,7 +2932,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
                    HERE / "achieved_classicdb.py",  # (2026-12-10: makes the input dump)
                    HERE / "achieved_terrain.py",  # (2026-12-10: the zone of a spot on a zone border)
                    HERE / "achieved_item_use.py",  # (2026-12-11: itemuse)
-                   HERE / "achieved_npc_use.py"):  # (2026-12-12: npcuse, objuse, cname)
+                   HERE / "achieved_npc_use.py",  # (2026-12-12: npcuse, objuse, cname)
+                   HERE / "achieved_leftovers.py"):  # (2026-12-14: Season of Discovery's items)
         if script.exists():
             shutil.copy2(script, tools / script.name)
     if forever:

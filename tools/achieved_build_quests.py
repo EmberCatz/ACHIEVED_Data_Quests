@@ -616,6 +616,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     print(f"Class quests that had no class (ATT's): {add_classes(quests, att_json)}")
     twins = add_twins(quests, fdb_json)
     print(f"Exclusive quest groups (classic-db's ExclusiveGroup): {add_exclusive(quests, data)} quests")
+    tied["choices"] = crumbs_of.choices(quests, template, att_json, lambda t: rows(data, t))
+    print(f"Quests another one closes, and what opens only behind them: {len(tied['choices'])}")
     print(f"Guessed objective places (ForeverDB's qfInfer): {add_infer(quests, fdb_json)} quests")
     print(f"Quest twins (ForeverDB's qfTwin, both ways): {len(twins)}")
     api_ids, api_cleared = [], 0
@@ -729,7 +731,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += ["\t},"]
     credited = sorted(set(fdb_ids) | set(api_ids))
     if (silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids
-            or twins or tied["crumbs"] or tied["during"]):
+            or twins or tied["crumbs"] or tied["during"] or tied["choices"]):
         from achieved_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
@@ -742,7 +744,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
             lines.append(f"\t\twiki = {q(pack_ids(wiki_ids))},")
         if twins:  # (2026-12-11) the quests with a twin (ns.QuestTwin reads only these)
             lines.append(f"\t\ttwins = {q(pack_ids(twins))},")
-        for key in ("crumbs", "during"):  # (2026-12-14; ns.QuestSkipped reads only these)
+        for key in ("crumbs", "during", "choices"):  # (2026-12-14; ns.QuestSkipped reads only these)
             if tied[key]:
                 lines.append(f"\t\t{key} = {q(pack_ids(tied[key]))},")
         if unoffered:

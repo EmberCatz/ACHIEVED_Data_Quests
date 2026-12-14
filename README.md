@@ -59,6 +59,8 @@ Since 2026-12-12 `qnpcuse` and `qobjuse` turn the quests round per creature and 
 
 Since 2026-12-14 the last three `quest` fields are `crumb` (a breadcrumb quest: the quests it leads to; 233 quests, from classic-db's BreadcrumbForQuestId and AllTheThings' `isBreadcrumb`), `keep` (why not to skip it: an item or spell only it gives, or a quest that needs it in classic-db) and `during` (the quest you must be on to take this one, classic-db's negative PrevQuestId; 45 quests), made by `tools/achieved_quest_crumbs.py`. The same day class quests without a class took AllTheThings' (213), and "any one of" prerequisites became `preSingle`.
 
+Also since 2026-12-14: `closedBy` (the quests that close this one, you can do one of them; classic-db's ExclusiveGroup) and `unique` (it, or a quest only it opens, gives something the others don't).
+
 Since 2026-12-09 `qitem` says how a quest's item comes about: what it is made from, the creatures it summons, the
 objects it is used at and the creatures it is used on. Classic's facts come from classic-db's item spells
 (`spell_template`: create item with its reagents, summons, events whose script (`dbscripts_on_event`) summons a

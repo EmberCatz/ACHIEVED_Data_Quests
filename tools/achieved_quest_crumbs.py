@@ -12,6 +12,13 @@ Written into the `quest` domain's last fields:
           prerequisite (classic-db) it is. ATT calls some of those breadcrumbs all the same: the addon then says so and
           warns, and once that quest is done without it, it wasn't needed
   during  the quest that must be in your log to take this one
+choices() (2026-12-14, the user's go: a quest you closed by picking another one stops counting too) writes
+  closedBy  the quests that close this one: classic-db's positive ExclusiveGroup, you can do one of the group
+            (Player::SatisfyQuestExclusiveGroup: one in your log closes the others already). One you hand in again and
+            again closes another only under the same name (Water Sapta doesn't close Call of Water)
+  unique    1: it, or a quest that only opens behind it, gives an item or teaches a spell the other picks don't. A
+            character can never have both, so it doesn't count there; on the account another character can
+and returns them with the quests that only open behind them (the forever.choices index).
 A breadcrumb is never a prerequisite: it leaves the preGroup / preSingle of Forever's own quests (ATT lists it there).
 """
 import achieved_quest_facts as facts
@@ -76,6 +83,55 @@ def elsewhere(items: set, quest: int, quests: dict, att: dict | None, rows) -> s
 def teaches(spell: int, spells: dict) -> bool:
     r = spells.get(spell) or {}
     return any(num(r.get(f"Effect{i}")) == LEARN_SPELL for i in (1, 2, 3))
+
+
+def choices(quests: dict, template: dict, att: dict | None, rows) -> list:
+    """Writes closedBy and unique (see the module doc) -> the choices and every quest that only opens behind them."""
+    recs = {q: facts.unpack(t) for q, t in quests.items()}
+    groups = {}
+    for q, r in template.items():
+        if num(r.get("ExclusiveGroup")) > 0 and q in recs:
+            groups.setdefault(num(r["ExclusiveGroup"]), []).append(q)
+    closed = {}
+    for members in groups.values():
+        for q in members:
+            by = [o for o in members if o != q and (num(recs[o]["special"]) % 2 == 0 or recs[o]["name"] == recs[q]["name"])]
+            if by:
+                closed[q] = sorted(by)
+    needs = {q: (facts.ids_of(r["preGroup"]), facts.ids_of(r["preSingle"])) for q, r in recs.items()}
+    behind, opened = set(closed), {}  # opened: quest -> the ones it can't be reached without
+    grew = True
+    while grew:
+        grew = False
+        for q, (group, single) in needs.items():
+            gate = [p for p in group if p in behind] or (single if single and all(p in behind for p in single) else [])
+            if q not in behind and gate:
+                behind.add(q)
+                opened[q] = gate
+                grew = True
+    wanted = {num(recs[q]["spell"]) for q in behind} - {0}
+    spells = {num(r["Id"]): r for r in rows("spell_template") if num(r.get("Id")) in wanted} if wanted else {}
+    quest_item = {num(r["entry"]) for r in rows("item_template") if num(r.get("class")) == QUEST_ITEM}
+    unique = set()
+    for q in behind:
+        items, spell = reward_items(recs[q]) - quest_item, num(recs[q]["spell"])
+        others = closed.get(q) or []
+        if (items and items - elsewhere(items, q, quests, att, rows)
+                or teaches(spell, spells) and any(num(recs[o]["spell"]) != spell for o in others)):
+            unique.add(q)
+    todo = list(unique)
+    while todo:  # (the way there counts with it)
+        gate = opened.get(todo.pop()) or []
+        for p in gate:
+            # (several ways in, Little Pamela or Sister Pamela: none of them is the only one)
+            if p in behind and p not in unique and (len(gate) == 1 or p not in closed):
+                unique.add(p)
+                todo.append(p)
+    for q in behind:
+        recs[q]["closedBy"] = ",".join(str(i) for i in closed.get(q) or [])
+        recs[q]["unique"] = "1" if q in unique else ""
+        quests[q] = facts.pack(recs[q])
+    return sorted(behind)
 
 
 def apply(quests: dict, template: dict, att: dict | None, rows) -> dict:

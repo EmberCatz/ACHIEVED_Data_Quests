@@ -130,7 +130,10 @@ DOMAINS: dict[str, tuple[str, ...]] = {
               # (2026-12-14, the user's ask; achieved_quest_crumbs.py) a breadcrumb: the quests it leads to ("id,id"), it
               # can't be taken once one of them is; why not to skip this one ("i<item>" / "s<spell>" only it gives,
               # "q<quest>" that Classic's data says needs it); the quest you must be on to take this one
-              "crumb:s", "keep:s", "during:n"),
+              "crumb:s", "keep:s", "during:n",
+              # (2026-12-14) the quests that close this one ("id,id": you can do one of them); 1 when it, or a quest only
+              # it opens, gives something the others don't
+              "closedBy:s", "unique:b"),
     # (2026-11-22) Library Books: the book item that starts the quest, the zones it is found in, how many books a
     # milestone quest needs, its side
     "qbook": ("item:n", "zones:s", "need:n", "side:s"),

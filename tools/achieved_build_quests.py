@@ -23,6 +23,8 @@ Output (domain "quest", one Data.lua, format 1, fields joined by "|", empty fiel
   Quests nobody can start (no creature, object or item starts them) are left out: they are scripted or unused.
   indexes.forever.silent (2026-11-18): the quest ids Forever's server never answered for (/achieved probe quests,
   data/forever_quests.json "silent", from achieved_quests_compare.py); the Quests page leaves them out.
+  indexes.forever.leftover (2026-12-15): Season of Discovery's quests no source names (achieved_leftovers.quests_left,
+  data/sod_quests.json): QuestieDB carries them (the Duskwood Missions); the Quests page leaves them out like silent.
   qnpc[npcID] / qobject[objectID] = name: the creatures and objects that start or end a listed quest, and the
   creatures a listed quest asks you to kill, so they have names without QuestieDB.
 """
@@ -730,12 +732,18 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(quests.items())]
     lines += ["\t},"]
     credited = sorted(set(fdb_ids) | set(api_ids))
-    if (silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids
+    # (2026-12-15, the user's screenshot) Season of Discovery's quests nothing in Forever names (achieved_leftovers.py)
+    import achieved_leftovers as left_of
+    leftover = sorted(left_of.quests_left(forever.parent, quests, att_json, fdb_json, wiki_json) if forever else ())
+    print(f"Season of Discovery's leftover quests: {len(leftover):,}")
+    if (leftover or silent or att_ids or credited or unoffered or touched["changed"] or touched["xp"] or touched["seen"] or wiki_ids
             or twins or tied["crumbs"] or tied["during"] or tied["choices"]):
         from achieved_build_data import pack_ids
         lines += ["\tindexes = { forever = {"]
         if silent:
             lines.append(f"\t\tsilent = {q(pack_ids(sorted(silent)))},")
+        if leftover:
+            lines.append(f"\t\tleftover = {q(pack_ids(leftover))},")
         if att_ids:  # the quests that are AllTheThings' (MIT), not classic-db's: the drawer says so
             lines.append(f"\t\tatt = {q(pack_ids(att_ids))},")
         if credited:  # the quests ForeverDB's data (addon or API) filled in: the drawer credits it
@@ -800,10 +808,13 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
                    HERE / "achieved_terrain.py", HERE / "achieved_build_items.py",  # (zones on a border)
                    HERE / "achieved_item_use.py", HERE / "achieved_build_data.py",  # (2026-12-11: qitemuse)
                    HERE / "achieved_quest_crumbs.py",  # (2026-12-14)
+                   HERE / "achieved_leftovers.py",  # (2026-12-15: forever.leftover)
                    HERE / "achieved_npc_use.py"):  # (2026-12-12: qnpcuse, qobjuse, exclusive groups)
         shutil.copy2(script, tools / script.name)
     if silent:
         shutil.copy2(forever, tools / forever.name)
+    if leftover and forever.with_name(left_of.QUESTS_OUT.name).exists():
+        shutil.copy2(forever.with_name(left_of.QUESTS_OUT.name), tools / left_of.QUESTS_OUT.name)
     if att_ids:  # MIT: the notice travels with the data
         shutil.copy2(att_file, tools / att_file.name)
         shutil.copy2(HERE / "achieved_att_read.py", tools / "achieved_att_read.py")
@@ -820,7 +831,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     if api_ids or api_cleared:
         shutil.copy2(HERE / "achieved_fdbapi_merge.py", tools / "achieved_fdbapi_merge.py")
     return {"folder": folder, "fdbapi": {"filled": len(api_ids), "seen": api_cleared} if fdbapi else None,
-            "quests": len(quests), "silent": len(silent), "att": len(att_ids), "fdb": len(fdb_ids), "wiki": len(wiki_ids), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
+            "quests": len(quests), "silent": len(silent), "leftover": len(leftover), "att": len(att_ids), "fdb": len(fdb_ids), "wiki": len(wiki_ids), "npcs": len(npc_names), "objects": len(obj_names), "bytes": (folder / "Data.lua").stat().st_size}
 
 
 def main() -> None:

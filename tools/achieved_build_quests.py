@@ -530,6 +530,29 @@ def add_classes(quests: dict, att: dict | None) -> int:
     return n
 
 
+# ATT's profession names -> skill lines (prof): QuestSort (SORT_PROF) -> line, as Modules/Quests.lua's SORT_LINE
+SORT_LINE = {-181: 171, -121: 164, -182: 165, -201: 202, -264: 197, -24: 182, -101: 356, -304: 185, -324: 129}
+
+
+def add_prof(quests: dict, att: dict | None) -> int:
+    """(2026-12-15, the user: Craftsman's Writs are listed as zone quests) the profession ATT files a quest under
+    (`cat` "prof:ALCHEMY") as `prof`, where neither its zone (a profession's QuestSort) nor its `skill` says one:
+    Forever's writs (ATT: "You don't need the profession yourself ... the profession headers only sort them"), filed
+    under the customer's zone. Sorting only: nothing filters on it. Returns how many."""
+    n = 0
+    for q, rec in quests.items():
+        cat = ((((att or {}).get("quests") or {}).get(str(q), {}).get("cat")) or "")
+        line = SORT_LINE.get(SORT_PROF.get(cat.removeprefix("prof:"), 0)) if cat.startswith("prof:") else None
+        if not line:
+            continue
+        r = facts.unpack(rec)
+        if r["skill"] or SORT_LINE.get(num(r["zone"]) if r["zone"] else 0):
+            continue
+        quests[q] = with_fields(rec, prof=str(line))
+        n += 1
+    return n
+
+
 def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", forever: pathlib.Path | None = None,
           att: pathlib.Path | None = None, build_id: str = "1.60.1.70959", fdb: pathlib.Path | None = None,
           fdbapi: dict | None = None, wiki: pathlib.Path | None = None) -> dict:
@@ -616,6 +639,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     print(f"Breadcrumbs: {len(tied['crumbs'])}, quests only while on another: {len(tied['during'])}, "
           f"not to be skipped: {len(tied['keep'])}")
     print(f"Class quests that had no class (ATT's): {add_classes(quests, att_json)}")
+    print(f"Quests ATT sorts under a profession they don't need (Craftsman's Writs): {add_prof(quests, att_json)}")
     twins = add_twins(quests, fdb_json)
     print(f"Exclusive quest groups (classic-db's ExclusiveGroup): {add_exclusive(quests, data)} quests")
     tied["choices"] = crumbs_of.choices(quests, template, att_json, lambda t: rows(data, t))

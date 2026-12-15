@@ -133,7 +133,11 @@ DOMAINS: dict[str, tuple[str, ...]] = {
               "crumb:s", "keep:s", "during:n",
               # (2026-12-14) the quests that close this one ("id,id": you can do one of them); 1 when it, or a quest only
               # it opens, gives something the others don't
-              "closedBy:s", "unique:b"),
+              "closedBy:s", "unique:b",
+              # (2026-12-15, the user: Craftsman's Writs among the zone quests) the profession ATT files a quest under
+              # though it doesn't need it (its skill line: anyone can fulfil a writ), for sorting only; `skill` is what
+              # a quest needs
+              "prof:n"),
     # (2026-11-22) Library Books: the book item that starts the quest, the zones it is found in, how many books a
     # milestone quest needs, its side
     "qbook": ("item:n", "zones:s", "need:n", "side:s"),

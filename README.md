@@ -66,6 +66,8 @@ Since 2026-12-14 the last three `quest` fields are `crumb` (a breadcrumb quest: 
 
 Also since 2026-12-14: `closedBy` (the quests that close this one, you can do one of them; classic-db's ExclusiveGroup) and `unique` (it, or a quest only it opens, gives something the others don't).
 
+Since 2026-12-15 the last `quest` field is `prof`: the profession AllTheThings sorts a quest under without it being needed (Forever's Craftsman's Writs, 139 quests: anyone can fulfil one), as its skill line.
+
 Since 2026-12-09 `qitem` says how a quest's item comes about: what it is made from, the creatures it summons, the
 objects it is used at and the creatures it is used on. Classic's facts come from classic-db's item spells
 (`spell_template`: create item with its reagents, summons, events whose script (`dbscripts_on_event`) summons a

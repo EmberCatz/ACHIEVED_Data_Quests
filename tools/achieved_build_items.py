@@ -1485,6 +1485,76 @@ def teach_records(data, known: set) -> dict:
     return out
 
 
+# A profession's rank and what comes with it (2026-12-15, the Elwynn self test: ATT lists, under a zone's trainers, the
+# profession ranks they teach and the recipes and abilities you get with the rank: Handstitched Leather Boots, Find
+# Herbs, Smelting ..., 81 things classic-db's trainer rows don't hold). What comes with a rank: the client's
+# SkillLineAbility rows with AcquireMethod 1 ("learned with the skill line"), kept in data/skill_starters.json
+# (skill_starters_extract, from the newest out/wago/1.60.1.* holding the table). Forever's own skill spells named after
+# the profession ("Engineering", "Mining", "Herb Gathering" 1235xxx) are left out: they are the rank, not a thing of it.
+SKILL_STARTERS = HERE / "data" / "skill_starters.json"
+PROF_LINE = {"Alchemy": 171, "Blacksmithing": 164, "Leatherworking": 165, "Engineering": 202, "Tailoring": 197,
+             "Enchanting": 333, "First Aid": 129, "Cooking": 185, "Fishing": 356, "Herb Gathering": 182,
+             "Herbalism": 182, "Mining": 186, "Skinning": 393}
+
+
+def skill_starters_extract(wago: pathlib.Path = HERE / "out" / "wago", out: pathlib.Path = SKILL_STARTERS) -> dict:
+    """{skill line: [spell, ...]} of the professions in PROF_LINE from the newest client build's SkillLineAbility
+    (AcquireMethod 1), written to `out`; {} when no build holds the table."""
+    import csv
+    import json
+    builds = sorted((p for p in wago.glob("1.60.1.*") if (p / "SkillLineAbility.csv").exists()),
+                    key=lambda p: [int(x) for x in p.name.split(".")])
+    if not builds:
+        return {}
+    folder = builds[-1]
+    with (folder / "SpellName.csv").open(encoding="utf-8") as f:
+        names = {int(r["ID"]): r["Name_lang"] for r in csv.DictReader(f)}
+    lines = set(PROF_LINE.values())
+    got = {}
+    with (folder / "SkillLineAbility.csv").open(encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            line, spell = int(r["SkillLine"]), int(r["Spell"])
+            if line in lines and r["AcquireMethod"] == "1" and names.get(spell) not in PROF_LINE:
+                got.setdefault(line, set()).add(spell)
+    data = {"build": folder.name, "starters": {str(k): sorted(v) for k, v in sorted(got.items())}}
+    out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    return data
+
+
+def skill_starters(path: pathlib.Path = SKILL_STARTERS, wago: pathlib.Path = HERE / "out" / "wago") -> dict:
+    """{skill line: set of spells}: read anew from the newest client tables when out/wago has them (a patch may add
+    some), else data/skill_starters.json as kept."""
+    import json
+    data = skill_starters_extract(wago, path) or (json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
+    return {int(k): set(v) for k, v in ((data or {}).get("starters") or {}).items()}
+
+
+def add_rank_teach(teach: dict, trainspells: dict, starters: dict) -> int:
+    """Each trainer's list (`teach`, IdSet bodies) gets the profession ranks it teaches (trainspell's records of kind
+    "profession") and, where it teaches the Apprentice rank, what comes with that profession. In place; returns how
+    many trainers' lists grew."""
+    grow = {}
+    for sid, rec in trainspells.items():
+        f = rec.split("|")
+        if len(f) < 7 or f[0] != "profession":
+            continue
+        line = PROF_LINE.get(f[4].strip())
+        if not line:
+            continue
+        for npc in unpack_ids("1:" + f[6]):
+            s = grow.setdefault(npc, set())
+            s.add(sid)
+            if f[5].strip() == "Apprentice":
+                s |= starters.get(line, set())
+    n = 0
+    for npc, more in grow.items():
+        had = unpack_ids("1:" + teach[npc]) if teach.get(npc) else set()
+        if more - had:
+            teach[npc] = pack_ids(sorted(had | more))[2:]
+            n += 1
+    return n
+
+
 # The weapon skills (2026-11-25, the user's ask: Current Zone and the mini list list weapon masters): the skill spells
 # a weapon master's trainer rows teach (each row's spell learns one of these, effect 36)
 WEAPON_SKILLS = {196, 197, 198, 199, 200, 201, 202, 227, 264, 266, 1180, 2567, 5011, 15590}
@@ -2650,6 +2720,9 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     print(f"Profession trainers: {sum(len(v) for v in trainers.values()):,}, {TRAINER_COUNTS['fdb']} of them from ForeverDB")
     teach = teach_records(data, {int(k) for k in recipes} | {int(k) for k in cooking})
     print(f"Trainers' recipe lists: {len(teach)}, zone-only drops: {ONLY_COUNT[0]}")
+    # (2026-12-15) the ranks each trainer teaches and what comes with a profession (trainspell, made here early)
+    rank_spells = trainspell_records(data, {int(k) for k in recipes} | {int(k) for k in cooking})
+    print(f"Trainers given their profession ranks and what comes with them: {add_rank_teach(teach, rank_spells, skill_starters())}")
     print(f"Trainers' display ids: {trainer_displays(data, teach, trainers)}")
     entrances = entrance_records(data, att)
     print(f"Instance entrances: {len(entrances)}")

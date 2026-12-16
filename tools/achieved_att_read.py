@@ -19,6 +19,7 @@ maps (every map it sits in, outer first), inst (an instance's Map id), cat (see 
 "beasts": {npc: {name, family, levels, zone, teaches: [the spells of the ability ranks it teaches]}} (Beast Training),
 "zones": {uiMap: ATT's zone tree, see zone_tree()} (2026-11-20, Current Zone's Completion view),
 "secrets": {n: ATT's Secrets, see secrets()} (2026-12-03),
+"ranks": {rank spell: [recipe spells]}: what a trainer of that profession rank teaches, see rank_recipes() (2026-12-16),
 "ways": {item: [codes]}: how an item without a vendor, quest or creature is had, see way_of() (2026-12-09),
 "failed": [files that didn't run]}. Every record in it is ATT's (MIT; the notice ships with anything built from it).
 """
@@ -832,6 +833,29 @@ def secrets(att: pathlib.Path, roots, npcs: dict, zones: dict) -> dict:
     return {i + 1: r for i, r in enumerate(found)}
 
 
+# A profession rank's recipes (2026-12-16, the Elwynn self test: Forever's own trainer recipes, Minor Healing Potion,
+# Cerulean Dye ..., had no trainer in our data; classic-db's trainer rows don't know them). ATT's professions/*.lua hold,
+# under each rank's header (HEADERS.SpellWithRank, the rank spell), the recipes a trainer of that rank teaches as r(id);
+# a specialization's header (a named constant, Armorsmith ...) ends the rank before it and isn't one.
+RANK_HEAD = re.compile(r"header\(\s*HEADERS\.SpellWithRank,\s*(\d+)")
+RECIPE = re.compile(r"\br\((\d+)")
+
+
+def rank_recipes(att: pathlib.Path) -> dict:
+    """{rank spell: [recipe spells]} from ATT's Forever professions files"""
+    out = {}
+    for path in sorted((att / ".contrib" / ".db" / "forever" / "professions").glob("*.lua")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for m in RANK_HEAD.finditer(text):
+            end = text.find("header(", m.end())
+            part = text[m.end(): end if end > 0 else len(text)]
+            spells = sorted({int(s) for s in RECIPE.findall(part)} - {int(m.group(1))})
+            if spells:
+                out.setdefault(int(m.group(1)), [])
+                out[int(m.group(1))] = sorted(set(out[int(m.group(1))]) | set(spells))
+    return out
+
+
 def read(att: pathlib.Path, commit: str) -> tuple[dict, dict, dict]:
     """(the att_forever.json object, the walked data, collect's result) for a checkout; the watcher uses it too"""
     got = collect(att)
@@ -841,6 +865,7 @@ def read(att: pathlib.Path, commit: str) -> tuple[dict, dict, dict]:
     data["zones"] = zone_tree(got["lua"], got["roots"])
     data["nodeNames"] = node_names(att)
     data["secrets"] = secrets(att, got["roots"], data["npcs"], data["zones"])
+    data["ranks"] = rank_recipes(att)  # (2026-12-16)
     out = {"commit": commit, "license": "MIT, (c) AllTheThings WoW Addon, https://github.com/ATTWoWAddon/AllTheThings",
            "failed": got["failed"], **{k: {str(i): v for i, v in sorted(d.items())} for k, d in data.items()}}
     return out, data, got

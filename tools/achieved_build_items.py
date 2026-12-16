@@ -1529,10 +1529,11 @@ def skill_starters(path: pathlib.Path = SKILL_STARTERS, wago: pathlib.Path = HER
     return {int(k): set(v) for k, v in ((data or {}).get("starters") or {}).items()}
 
 
-def add_rank_teach(teach: dict, trainspells: dict, starters: dict) -> int:
+def add_rank_teach(teach: dict, trainspells: dict, starters: dict, ranks: dict | None = None) -> int:
     """Each trainer's list (`teach`, IdSet bodies) gets the profession ranks it teaches (trainspell's records of kind
-    "profession") and, where it teaches the Apprentice rank, what comes with that profession. In place; returns how
-    many trainers' lists grew."""
+    "profession"), where it teaches the Apprentice rank what comes with that profession, and (2026-12-16) what ATT says
+    a trainer of each of its ranks teaches (`ranks`, att_forever.json: Forever's own trainer recipes). In place; returns
+    how many trainers' lists grew."""
     grow = {}
     for sid, rec in trainspells.items():
         f = rec.split("|")
@@ -1544,6 +1545,7 @@ def add_rank_teach(teach: dict, trainspells: dict, starters: dict) -> int:
         for npc in unpack_ids("1:" + f[6]):
             s = grow.setdefault(npc, set())
             s.add(sid)
+            s |= set((ranks or {}).get(str(sid)) or (ranks or {}).get(sid) or [])
             if f[5].strip() == "Apprentice":
                 s |= starters.get(line, set())
     n = 0
@@ -2722,7 +2724,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     print(f"Trainers' recipe lists: {len(teach)}, zone-only drops: {ONLY_COUNT[0]}")
     # (2026-12-15) the ranks each trainer teaches and what comes with a profession (trainspell, made here early)
     rank_spells = trainspell_records(data, {int(k) for k in recipes} | {int(k) for k in cooking})
-    print(f"Trainers given their profession ranks and what comes with them: {add_rank_teach(teach, rank_spells, skill_starters())}")
+    print(f"Trainers given their profession ranks and what comes with them: {add_rank_teach(teach, rank_spells, skill_starters(), (att or {}).get('ranks'))}")
     print(f"Trainers' display ids: {trainer_displays(data, teach, trainers)}")
     entrances = entrance_records(data, att)
     print(f"Instance entrances: {len(entrances)}")

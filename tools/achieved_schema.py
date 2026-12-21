@@ -63,6 +63,10 @@ DOMAINS: dict[str, tuple[str, ...]] = {
     # (2026-12-08) what trainers teach besides recipes and weapon skills, by learned spell: trainer kind (class, riding,
     # profession, pet), the trainer's class id, the skill line and level a row needs, name, rank, the trainers (IdSet body)
     "trainspell": ("kind:s", "class:n", "skill:n", "level:n", "name:s", "rank:s", "trainers:s"),
+    # (2026-12-17) Beast Training's ranks by the hunter's teaching spell (the one IsPlayerSpell knows): the ability's English
+    # name, rank, the pet's ability spell, the pet level it needs, training points, how it's learned: start (comes with
+    # Beast Training), trainer (a pet trainer: trainspell's kind "pet"), tame (from a tamed beast that knows it)
+    "beasttrain": ("name:s", "rank:n", "spell:n", "level:n", "cost:n", "how:s"),
     # (2026-11-25) world events and holidays: ACHIEVED's key for the event, the creatures only it spawns, its quests
     "event": ("key:s", "npcs:s", "quests:s"),
     "petfamily": ("name:s", "diet:s", "abilities:s", "spec:s", "mods:s", "ranks:s"),
@@ -188,7 +192,8 @@ ADDONS: dict[str, tuple[str, ...]] = {
     "ACHIEVED_Data_Items": ("gear", "itemsrc", "classic", "tame", "cooking", "recipe", "npcpos", "trainer", "petfamily",
                             "collect", "titlehow", "camp", "favor", "favorcrate", "untame", "zone", "teach", "entrance",
                             "vendor", "weapon", "event", "secret", "grimoire", "trainspell", "howto", "npcroam", "price",
-                            "itemuse", "iname", "inamede", "disenchant", "suffixpool", "suffix", "npcuse", "objuse", "cname", "repkill"),
+                            "itemuse", "iname", "inamede", "disenchant", "suffixpool", "suffix", "npcuse", "objuse", "cname", "repkill",
+                            "beasttrain"),
     "ACHIEVED_Data_Loot": ("loot", "lootref", "fishing", "dungeon", "lootuse", "dtdrops"),
     "ACHIEVED_Data_Quests": ("quest", "qchain", "qnpc", "qobject", "qbook", "qitem", "qitemuse", "qnpcuse", "qobjuse"),
 }

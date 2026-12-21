@@ -63,9 +63,29 @@ def kill_reputation(data) -> dict:
     return out
 
 
+def fdb_class_trainers(data, fdb: dict | None) -> dict:
+    """{class id: {creature}}: ForeverDB's classTrainers, minus the Classic creatures classic-db says aren't trainers of
+    that class (2026-12-21: its druid list had grown to 76, 55 of them Classic innkeepers, vendors, auctioneers and pet
+    trainers, which reached the data as druid trainers; its warlock list had Strahad Farsan). A creature classic-db
+    doesn't hold is Forever's own and stays: nothing here can check it."""
+    cols, rows = (data or {}).get("creature_template") or ([], [])
+    classic = {}
+    for r in rows:
+        f = dict(zip(cols, r))
+        classic[num(f["Entry"])] = (num(f.get("TrainerType")), num(f.get("TrainerClass")))
+    out = {}
+    for cls, npcs in ((fdb or {}).get("classTrainers") or {}).items():
+        keep = out.setdefault(int(cls), set())
+        for npc in npcs:
+            known = classic.get(int(npc))
+            if known is None or known == (0, int(cls)):
+                keep.add(int(npc))
+    return out
+
+
 def class_trainers(data, fdb: dict | None) -> dict:
     """{creature: class id}: classic-db's class trainers (creature_template TrainerType 0 with a TrainerClass and a
-    trainer list), then ForeverDB's classTrainers (Forever's own, which classic-db lacks)."""
+    trainer list), then ForeverDB's classTrainers (Forever's own, which classic-db lacks; fdb_class_trainers)."""
     cols, rows = data["creature_template"]
     out = {}
     ncols, nrows = data.get("npc_trainer") or ([], [])
@@ -76,9 +96,9 @@ def class_trainers(data, fdb: dict | None) -> dict:
         listed = num(f["Entry"]) in have or num(f.get("TrainerTemplateId"))
         if num(f.get("TrainerType")) == 0 and cls and listed:
             out[num(f["Entry"])] = cls
-    for cls, npcs in ((fdb or {}).get("classTrainers") or {}).items():
-        for npc in npcs:
-            out.setdefault(int(npc), int(cls))
+    for cls, npcs in fdb_class_trainers(data, fdb).items():
+        for npc in sorted(npcs):
+            out.setdefault(npc, cls)
     return out
 
 

@@ -1521,6 +1521,146 @@ def skill_starters_extract(wago: pathlib.Path = HERE / "out" / "wago", out: path
     return data
 
 
+# Beast Training (2026-12-17, the user's ask: a Progress tab with the pet abilities a hunter has learned, their ranks in
+# the zone lists). The hunter learns a rank as a spell of its own (the Beast Training skill line, 261: "Bite" 17254),
+# whose effect 36 teaches the pet's ability (17253); AllTheThings counts a rank by that spell (its teachSpellID). From
+# the client's tables (the newest out/wago/1.60.1.* holding them), kept in data/beast_training.json:
+#   the teaching spells of skill line 261, and for a pet ability no 261 row teaches (Forever's Sonic Blast) the spell
+#   whose effect 36 teaches it to the pet (ImplicitTarget 5), the lowest id;
+#   the pet abilities: every spell of the pet family skill lines (the lines holding a 261 row's ability);
+#   rank: the chain of SupercedesSpell on those lines; cost: training points (CharacterPoints_1, the highest);
+#   start: the 261 row's AcquireMethod 1 (comes with Beast Training: Growl 1 and 2).
+BEAST_TRAINING = HERE / "data" / "beast_training.json"
+BEAST_LINE = 261
+PET_TARGET = "5"
+
+
+def beast_training_extract(wago: pathlib.Path = HERE / "out" / "wago", out: pathlib.Path = BEAST_TRAINING) -> dict:
+    """{"build", "ranks": {teach spell: [pet ability spell, its name, rank, training points, 1 when it comes with Beast
+    Training else 0, 1 when skill line 261 holds the teaching spell else 0]}} from the newest client build holding the
+    tables, written to `out`; {} when none does."""
+    import csv
+    import json
+    need = ("SkillLineAbility.csv", "SpellEffect.csv", "SpellName.csv")
+    builds = sorted((p for p in wago.glob("1.60.1.*") if all((p / n).exists() for n in need)),
+                    key=lambda p: [int(x) for x in p.name.split(".")])
+    if not builds:
+        return {}
+    folder = builds[-1]
+    with (folder / "SpellName.csv").open(encoding="utf-8") as f:
+        names = {int(r["ID"]): r["Name_lang"] for r in csv.DictReader(f)}
+    learns, taught_by = {}, {}  # spell -> the spell its effect 36 teaches; pet ability -> [teaching spells to the pet]
+    with (folder / "SpellEffect.csv").open(encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if r["Effect"] == str(LEARN) and int(r["EffectTriggerSpell"] or 0):
+                sid, to = int(r["SpellID"]), int(r["EffectTriggerSpell"])
+                learns[sid] = to
+                if r["ImplicitTarget_0"] == PET_TARGET:
+                    taught_by.setdefault(to, []).append(sid)
+    with (folder / "SkillLineAbility.csv").open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    teach = {int(r["Spell"]): r for r in rows if int(r["SkillLine"]) == BEAST_LINE and int(r["Spell"]) in learns}
+    first = {learns[s] for s in teach}
+    lines = {int(r["SkillLine"]) for r in rows if int(r["Spell"]) in first and int(r["SkillLine"]) != BEAST_LINE}
+    prev, cost = {}, {}
+    for r in rows:
+        if int(r["SkillLine"]) in lines:
+            sid = int(r["Spell"])
+            cost[sid] = max(cost.get(sid, 0), int(r["CharacterPoints_1"] or 0))
+            if int(r["SupercedesSpell"] or 0):
+                prev[sid] = int(r["SupercedesSpell"])
+    by_pet = {learns[s]: s for s in sorted(teach, reverse=True)}  # (the lowest teaching spell of a pet ability)
+    for pet in cost:
+        if pet not in by_pet and taught_by.get(pet):
+            by_pet[pet] = min(taught_by[pet])
+
+    def rank(pet, depth=0):
+        return 1 if pet not in prev or depth > 20 else 1 + rank(prev[pet], depth + 1)
+    ranks = {}
+    for pet, sid in sorted(by_pet.items(), key=lambda x: x[1]):
+        row = teach.get(sid)
+        ranks[str(sid)] = [pet, names.get(pet, ""), rank(pet), cost.get(pet, 0),
+                           1 if row is not None and row["AcquireMethod"] == "1" else 0, 1 if row is not None else 0]
+    data = {"build": folder.name, "ranks": ranks}
+    out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    return data
+
+
+def beast_training(path: pathlib.Path = BEAST_TRAINING, wago: pathlib.Path = HERE / "out" / "wago") -> dict:
+    """{teach spell: [pet spell, name, rank, cost, start]}: read anew from the newest client tables when out/wago has
+    them, else data/beast_training.json as kept."""
+    import json
+    data = beast_training_extract(wago, path) or (json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
+    return {int(k): v for k, v in ((data or {}).get("ranks") or {}).items()}
+
+
+BEAST_COUNTS = {"ranks": 0, "trainer": 0, "start": 0, "tame": 0, "left out": []}
+
+
+def beasttrain_records(ranks: dict, trainspells: dict, tame: dict, families: dict) -> dict:
+    """{teach spell: "name|rank|spell|level|cost|how"}: each Beast Training rank a hunter can learn in Forever. how: "start"
+    (comes with Beast Training), "trainer" (a pet trainer teaches it: trainspell's kind "pet", by the teaching spell or the
+    pet's), "tame" (a tamed beast knowing it teaches it). level: the pet's level the rank needs (the trainer row's, else
+    the lowest a family's ranks give: petfamily, ForeverDB). A rank nobody teaches (no trainer, no beast in `tame` and
+    no family's ranks: Harass, Cobra Reflexes) is left out (BEAST_COUNTS["left out"]), and so is one whose teaching
+    spell isn't on skill line 261 unless a beast teaches it (Forever's Sonic Blast stays; the pet trainers' Pet
+    Aggression, Hardiness, Recovery and Resistance from before Classic's release go). Ranks of one ability that the
+    client's chain leaves alike (Sonic Blast's five, Charge's sixth) are numbered by the pet level they need."""
+    BEAST_COUNTS.update({"ranks": 0, "trainer": 0, "start": 0, "tame": 0, "left out": []})
+    tw, fw = schema.width("tame"), schema.width("petfamily")
+    taught = set()
+    for rec in tame.values():
+        f = (rec.split("|") + [""] * tw)[:tw]
+        taught |= {int(s) for s in f[6].split(",") if s.isdigit()}
+    fam_level = {}
+    for rec in families.values():
+        for part in ((rec.split("|") + [""] * fw)[:fw][5] or "").split(";"):
+            for m in re.finditer(r"(\d+)@(\d+)", part):
+                s, lv = int(m.group(1)), int(m.group(2))
+                fam_level[s] = min(fam_level.get(s, lv), lv)
+    tsw = schema.width("trainspell")
+
+    def trainer(*ids):
+        for i in ids:
+            rec = trainspells.get(i)
+            if rec:
+                f = (rec.split("|") + [""] * tsw)[:tsw]
+                if f[0] == "pet":
+                    return f
+        return None
+    kept, beastly = [], set()  # (beastly: the abilities a beast in `tame` teaches some rank of)
+    for sid, (pet, name, rnk, cost, start, *rest) in sorted(ranks.items()):
+        on_line = (rest[0] if rest else 1) == 1
+        t = trainer(sid, pet)
+        how = "start" if start else "trainer" if t else "tame" if pet in taught or pet in fam_level else None
+        if pet in taught:
+            beastly.add(name)
+        if not how and not on_line:
+            how = "tame"  # (decided below: kept only when a beast teaches a rank of the ability)
+        if not how:
+            BEAST_COUNTS["left out"].append(f"{name} {rnk}")
+            continue
+        level = (t[3] if t and t[3] else "") or (str(fam_level[pet]) if pet in fam_level else "")
+        kept.append([sid, name, rnk, pet, level, cost, how, on_line])
+    for k in [k for k in kept if not k[7] and k[1] not in beastly]:
+        BEAST_COUNTS["left out"].append(f"{k[1]} {k[2]}")
+        kept.remove(k)
+    by_name = {}
+    for k in kept:
+        by_name.setdefault(k[1], []).append(k)
+    for same in by_name.values():
+        if len({k[2] for k in same}) < len(same):  # (ranks alike: numbered by level, then the old rank, then the id)
+            same.sort(key=lambda k: (int(k[4] or 0), k[2], k[3]))  # (a rank without a level: its pet spell's id)
+            for i, k in enumerate(same, 1):
+                k[2] = i
+    out = {}
+    for sid, name, rnk, pet, level, cost, how, _ in kept:
+        out[sid] = "|".join([name.replace("|", "/"), str(rnk), str(pet), level, str(cost or ""), how])
+        BEAST_COUNTS["ranks"] += 1
+        BEAST_COUNTS[how] += 1
+    return out
+
+
 def skill_starters(path: pathlib.Path = SKILL_STARTERS, wago: pathlib.Path = HERE / "out" / "wago") -> dict:
     """{skill line: set of spells}: read anew from the newest client tables when out/wago has them (a patch may add
     some), else data/skill_starters.json as kept."""
@@ -1676,18 +1816,20 @@ def trainspell_records(data, crafts: set) -> dict:
     return out
 
 
-def forever_class_trainers(trainspells: dict, fdb: dict | None) -> int:
+def forever_class_trainers(trainspells: dict, fdb: dict | None, data: dict | None = None) -> int:
     """ForeverDB's classTrainers (Forever's own, which classic-db's npc_trainer lacks) as trainers of every class spell
     of their class (`trainspell` records of kind "class"), in place. Only trainers classic-db lists for no spell at all:
-    its own trainers keep the spells it gives them (a Classic trainer ForeverDB names may not teach every rank). Returns
-    how many trainers were new."""
+    its own trainers keep the spells it gives them (a Classic trainer ForeverDB names may not teach every rank), and
+    with `data` none classic-db says aren't trainers of that class (npc_use.fdb_class_trainers). Returns how many
+    trainers were new."""
+    from achieved_npc_use import fdb_class_trainers
     width = schema.width("trainspell")
     new = set()
     known = set()
     for rec in trainspells.values():
         body = (rec.split("|") + [""] * width)[6]
         known |= set(unpack_ids("1:" + body)) if body else set()
-    by_class = {int(c): {int(n) for n in npcs} - known for c, npcs in ((fdb or {}).get("classTrainers") or {}).items()}
+    by_class = {c: npcs - known for c, npcs in fdb_class_trainers(data, fdb).items()}
     for sid, rec in trainspells.items():
         f = (rec.split("|") + [""] * width)[:width]
         cls = int(f[1]) if f[0] == "class" and f[1].isdigit() else 0
@@ -2733,7 +2875,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     grimoires = grimoire_records(data)
     trainspells = trainspell_records(data, {int(k) for k in recipes} | {int(k) for k in cooking})
     # (2026-12-12, 2.9) Forever's own class trainers (ForeverDB's classTrainers) teach their class's spells too
-    print(f"Forever's class trainers joined to trainspell: {forever_class_trainers(trainspells, fdb)} trainers")
+    print(f"Forever's class trainers joined to trainspell: {forever_class_trainers(trainspells, fdb, data)} trainers")
     print(f"Grimoires: {len(grimoires)}, trainer spells (not recipes or weapon skills): {len(trainspells)}")
     events = event_records(data)
     print(f"Events: {len(events)}")
@@ -2785,6 +2927,10 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     cache = json.loads(CREATURES.read_text(encoding="utf-8")) if forever and CREATURES.exists() else None
     from_cache = cache_beasts(tame, places, cache, (fdb or {}).get("creatureLevels"))
     print(f"Creature cache (achieved_wdb.py): {from_cache}")
+    # (2026-12-17) Beast Training's ranks: the client's tables, who teaches each (after tame's teaches are final)
+    beasttrain = beasttrain_records(beast_training(), trainspells, tame, families)
+    print(f"Beast Training: {dict((k, v) for k, v in BEAST_COUNTS.items() if k != 'left out')}, left out: "
+          f"{len(BEAST_COUNTS['left out'])} ({', '.join(sorted(set(n.rsplit(' ', 1)[0] for n in BEAST_COUNTS['left out'])))})")
     untame = {k: v for k, v in untame.items() if k not in tame}  # (ForeverDB's and ATT's beasts joined tame)
     print(f"Beasts' display ids: {beast_displays(data, tame, untame)}")
     zones = zone_records(att, factions or (faction_ids(snap_build) if snap_build and att else {}))
@@ -2814,7 +2960,7 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
            + (", AllTheThings contributors" if att else "") + (", ForeverDB.net players" if fdb else "") + ")\n")
         + "## LoadOnDemand: 1\n"
         "## Dependencies: ACHIEVED\n"
-        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price, itemuse, iname, inamede, disenchant, suffixpool, suffix, npcuse, objuse, cname, repkill\n"
+        "## X-ACHIEVED-Data: gear, itemsrc, classic, tame, cooking, recipe, npcpos, trainer, petfamily, collect, titlehow, camp, favor, favorcrate, untame, zone, teach, entrance, vendor, weapon, event, secret, grimoire, trainspell, howto, npcroam, price, itemuse, iname, inamede, disenchant, suffixpool, suffix, npcuse, objuse, cname, repkill, beasttrain\n"
         "## X-License: GPL-3.0\n"
         f"## X-Source: https://github.com/cmangos/classic-db @ {commit}\n"
         + (f"## X-Source-Forever: https://github.com/ATTWoWAddon/AllTheThings @ {att.get('commit', '?')} (vendors and "
@@ -2942,6 +3088,8 @@ def build(dump: pathlib.Path, out_dir: pathlib.Path, commit: str = "unknown", fo
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(grimoires.items())]
     lines += ["\t},", "})", *schema.head("trainspell")]
     lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(trainspells.items())]
+    lines += ["\t},", "})", *schema.head("beasttrain")]
+    lines += [f"\t\t[{k}] = {q(v)}," for k, v in sorted(beasttrain.items())]
     lines += ["\t},", "})", *schema.head("howto")]
     lines += [f"\t\t[{k}] = {q(en + '|' + de)}," for k, (en, de) in sorted(howto.items())]
     prices = price_records(client, sources)

@@ -96,7 +96,82 @@ end
 """
 
 
-def collect(att: pathlib.Path) -> dict:
+# What isn't live in Forever's build is left out, as ATT itself hides it: a node's `timeline = { TIMELINE.X, ... }`
+# (.config/constants/timelines.lua: strings like "created 1.60.1.69893"; an unknown constant stays a name like
+# "TIMELINE.ADDED_1_60_1_71346") counts in order once the build has reached it: created (in the files, not in the game
+# yet), removed and deleted take it away, added brings it back. Without a timeline a node is live. Such a node goes with everything under it (a Wind
+# Stone's summons and their loot). 2026-12-22: ATT hid the Abyssal Council, the Wind Stones and the Silithyst quests
+# this way (CREATED_1_60_1) and the read kept them.
+PRUNE = r"""
+function SANDBOX_PRUNE(roots, cur)
+    local seen, gone = {}, {}
+    local function reached(a, b, c, d)
+        local v = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) or 0 }
+        for i = 1, 4 do
+            if v[i] ~= cur[i] then return v[i] < cur[i] end
+        end
+        return true
+    end
+    local function dead(t)
+        local tl = rawget(t, "timeline")
+        if type(tl) ~= "table" then return false end
+        local live = true
+        for i = 1, #tl do
+            local e = tl[i]
+            local kind, a, b, c, d
+            if type(e) == "string" then
+                kind, a, b, c, d = e:match("^(%a+) (%d+)%.(%d+)%.(%d+)%.?(%d*)$")
+            elseif type(e) == "table" and type(rawget(e, "__magic")) == "string" then
+                kind, a, b, c, d = rawget(e, "__magic"):match("^TIMELINE%.(%a+)_(%d+)_(%d+)_(%d+)_?(%d*)$")
+            end
+            kind = kind and kind:lower()
+            if kind and reached(a, b, c, d ~= "" and d or nil) then
+                if kind == "created" or kind == "removed" or kind == "deleted" then live = false
+                elseif kind == "added" then live = true end
+            end
+        end
+        return not live
+    end
+    local function prune(t)
+        if type(t) ~= "table" or seen[t] then return end
+        seen[t] = true
+        local drop = {}
+        for k, v in pairs(t) do
+            if type(v) == "table" and k ~= "timeline" then
+                if rawget(v, "__f") and dead(v) then drop[#drop + 1] = k else prune(v) end
+            end
+        end
+        -- list entries leave without a hole (the walks read lists with ipairs)
+        table.sort(drop, function(x, y)
+            if type(x) == "number" and type(y) == "number" then return x > y end
+            return type(x) == "number"
+        end)
+        for _, k in ipairs(drop) do
+            local v = t[k]
+            local f, id = rawget(v, "__f"), rawget(v, "id")
+            gone[#gone + 1] = tostring(f) .. ":" .. tostring(type(id) == "table" and rawget(id, "__magic") or id)
+            if type(k) == "number" and k >= 1 and k <= #t then table.remove(t, k) else t[k] = nil end
+        end
+    end
+    prune(roots)
+    return gone
+end
+"""
+
+
+def live_build() -> tuple:
+    """(1, 60, 1, build) of the live client, from the data watch's state; a build of 0 reaches only the version itself"""
+    try:
+        b = json.loads((HERE / "data" / "watch_state.json").read_text(encoding="utf-8")).get("build", "")
+        parts = [int(x) for x in str(b).split(".")]
+        if len(parts) == 4:
+            return tuple(parts)
+    except (OSError, ValueError):
+        pass
+    return (1, 60, 1, 0)
+
+
+def collect(att: pathlib.Path, build: tuple | None = None) -> dict:
     lua = lua51.LuaRuntime(unpack_returned_tuples=True, register_eval=False)
     lua.execute(SANDBOX)
     g = lua.globals()
@@ -127,7 +202,10 @@ def collect(att: pathlib.Path) -> dict:
             ok, err = g.SANDBOX_RUN(env, code.replace("--[[", "--[=[").replace("--]]", "--]=]"), str(path.relative_to(root)))
         if not ok:
             failed.append(f"{path.relative_to(root).as_posix()}: {str(err)[:160]}")
-    return {"lua": lua, "roots": g.ROOTS, "failed": failed}
+    lua.execute(PRUNE)
+    cur = lua.table_from(list(build or live_build()))
+    gone = list(g.SANDBOX_PRUNE(g.ROOTS, cur).values())
+    return {"lua": lua, "roots": g.ROOTS, "failed": failed, "notLive": gone}
 
 
 WALKER = r"""
